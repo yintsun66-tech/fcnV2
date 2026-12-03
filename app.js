@@ -23,6 +23,15 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
   // A requested Upfront / NotePrice must lie in this band (the Worker enforces the same range).
   const UPFRONT_MIN = 97;
   const UPFRONT_MAX = 99;
+  // ADR 0076: an account ADMIN/PS exempted from the band may ask for any price above 0 and up to 100.
+  // Only the signed-in dynamic site marks the page (backend-client.js); the public static copy never
+  // does, so the band always applies there. The Worker checks the account again on every request.
+  const UPFRONT_EXEMPT_MAX = 100;
+  function upfrontLimits() {
+    return document.documentElement.dataset.upfrontBand === "exempt"
+      ? { exempt: true, min: 0, max: UPFRONT_EXEMPT_MAX }
+      : { exempt: false, min: UPFRONT_MIN, max: UPFRONT_MAX };
+  }
   // The three sites back each other up. The public static copy only ever names the dynamic site;
   // the dynamic site adds the third one at run time from the Worker (backend-client.js).
   const DYNAMIC_SITE_URL = "https://app.yintsun66.com/";
@@ -474,7 +483,7 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
       <td>${select("koType", ["Daily", "Daily Memory", "Period End", "Period End Memory"], "Daily Memory")}</td>
       <td>${input("koBarrier", 'type="number" step="0.01" placeholder="求值留白"')}</td>
       <td>${input("coupon", 'type="number" step="0.01" placeholder="求值留白"')}</td>
-      <td>${input("upfront", `type="number" min="${UPFRONT_MIN}" max="${UPFRONT_MAX}" step="0.01" value="98" placeholder="求值留白"`)}</td>
+      <td>${input("upfront", `type="number" min="${upfrontLimits().min}" max="${upfrontLimits().max}" step="0.01" value="98" placeholder="求值留白"`)}</td>
       <td>${input("guaranteedPeriods", 'type="number" min="1" value="1" required')}</td>
       <td>${select("barrierType", ["EKI", "AKI", "NONE"], "NONE")}</td>
       <td>${input("kiBarrier", 'type="number" step="0.01" placeholder="求值留白"')}</td>
@@ -875,7 +884,12 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
     if (get("strike") && (number("strike") < 50 || number("strike") > 100)) {
       markInvalid(row, "strike", "Strike 必須介於 50% 至 100%。");
     }
-    if (get("upfront") && !(number("upfront") >= UPFRONT_MIN && number("upfront") <= UPFRONT_MAX)) {
+    const upfront = upfrontLimits();
+    if (upfront.exempt) {
+      if (get("upfront") && !(number("upfront") > 0 && number("upfront") <= UPFRONT_EXEMPT_MAX)) {
+        markInvalid(row, "upfront", `Upfront / NotePrice 必須大於 0% 且不超過 ${UPFRONT_EXEMPT_MAX}%。`);
+      }
+    } else if (get("upfront") && !(number("upfront") >= UPFRONT_MIN && number("upfront") <= UPFRONT_MAX)) {
       markInvalid(row, "upfront", `Upfront / NotePrice 必須介於 ${UPFRONT_MIN}% 至 ${UPFRONT_MAX}%。`);
     }
     if (get("barrierType") === "NONE" && get("kiBarrier")) {
@@ -1206,6 +1220,16 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
     barrierType: "barrierType", kiBarrierPct: "kiBarrier", observationFrequencyMonths: "observationFrequency",
     effectiveDateOffsetCalendarDays: "effectiveDateOffset", otc: "otc",
   };
+
+  // ADR 0076: backend-client.js marks the page when the signed-in account is exempt from the Upfront
+  // band (and unmarks it on sign-out); rows already on screen take the new limits here.
+  document.addEventListener("fcn:upfront-band", () => {
+    const { min, max } = upfrontLimits();
+    [...tableBody.rows].forEach(row => {
+      const field = rowField(row, "upfront");
+      if (field) { field.min = String(min); field.max = String(max); }
+    });
+  });
 
   // Synchronous bridge: the static and authenticated send flows use the same field UI.
   // No backend module is loaded by the static website.

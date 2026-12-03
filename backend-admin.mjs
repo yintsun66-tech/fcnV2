@@ -667,11 +667,18 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
         actions.push(`<button type="button" class="danger" data-account-action="delete" data-account-id="${escapeHtml(account.id)}" data-account-name="${escapeHtml(account.displayName)}" data-account-username="${escapeHtml(account.username)}">刪除帳號個資</button>`);
         if (account.rfqCount > 0) actions.push(`<small>匿名保留 ${escapeHtml(account.rfqCount)} 筆詢價</small>`);
       }
+      // ADR 0076: ADMIN and PS can let any active account (themselves included) ask for an Upfront
+      // outside 97-99, and take it back.
+      if ((viewer === "ADMIN" || viewer === "PS") && account.status === "ACTIVE") {
+        actions.push(account.upfrontBandExempt
+          ? `<button type="button" class="secondary" data-account-action="upfront-restrict" data-account-id="${escapeHtml(account.id)}" data-account-name="${escapeHtml(account.displayName)}">恢復手收 1%～3%</button>`
+          : `<button type="button" class="secondary" data-account-action="upfront-exempt" data-account-id="${escapeHtml(account.id)}" data-account-name="${escapeHtml(account.displayName)}">開放手收不限</button>`);
+      }
       return `<tr>
         <td>${escapeHtml(formatDateTime(account.createdAt))}</td>
         <td>${escapeHtml(account.displayName)}<br><small>${escapeHtml(account.username)}</small></td>
         <td>${escapeHtml(account.branchName)}</td>
-        <td>${escapeHtml(accountRoleLabel(account.role))}</td>
+        <td>${escapeHtml(accountRoleLabel(account.role))}${account.upfrontBandExempt ? "<br><small>手收不限</small>" : ""}</td>
         <td>${escapeHtml(accountStatusLabel(account.status))}</td>
         <td>${account.lastSeenAt ? escapeHtml(formatDateTime(account.lastSeenAt)) : "尚未登入"}</td>
         <td class="backend-registration-actions">${actions.join("") || "—"}</td>
@@ -723,7 +730,9 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     const prompts = {
       promote: `確定將「${displayName}」升級為 PS 帳號？PS 可審核申請並剔除一般帳號。`,
       demote: `確定將「${displayName}」降級為一般帳號？`,
-      disable: `確定剔除（停用）帳號「${displayName}」？該帳號將立即無法登入。`
+      disable: `確定剔除（停用）帳號「${displayName}」？該帳號將立即無法登入。`,
+      "upfront-exempt": `確定讓「${displayName}」不受手收 1%～3% 的限制？該帳號的百元報價(手收)可填大於 0、不超過 100 的數字。`,
+      "upfront-restrict": `確定恢復「${displayName}」的手收 1%～3% 限制？該帳號的百元報價(手收)只能再填 97 至 99。`
     };
     let body = "{}";
     if (action === "delete") {
@@ -741,15 +750,30 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     const buttons = [...adminAccountsList.querySelectorAll("button")];
     buttons.forEach(item => { item.disabled = true; });
     adminAccountsError.textContent = "";
-    adminAccountsStatus.textContent = { promote: "正在升級…", demote: "正在降級…", disable: "正在剔除…", delete: "正在刪除帳號個資…" }[action];
+    adminAccountsStatus.textContent = {
+      promote: "正在升級…", demote: "正在降級…", disable: "正在剔除…", delete: "正在刪除帳號個資…",
+      "upfront-exempt": "正在設定…", "upfront-restrict": "正在設定…"
+    }[action];
     try {
       await request(`/admin/accounts/${encodeURIComponent(userId)}/${action}`, { method: "POST", body });
       const done = {
         promote: `已將「${displayName}」升級為 PS。`,
         demote: `已將「${displayName}」降級為一般帳號。`,
         disable: `已剔除「${displayName}」。`,
-        delete: `已刪除「${displayName}」的帳號個資；歷史詢價已匿名保留，原行編現在可重新申請。`
+        delete: `已刪除「${displayName}」的帳號個資；歷史詢價已匿名保留，原行編現在可重新申請。`,
+        // The Worker applies the switch to that account's next request; a page the account already
+        // has open keeps its old entry limits until it is reloaded.
+        "upfront-exempt": `已開放「${displayName}」手收不限；對方重新整理頁面後，輸入表即可填 97 至 99 以外的百元報價。`,
+        "upfront-restrict": `已恢復「${displayName}」的手收 1%～3% 限制，下一次送出詢價起生效。`
       };
+      if (userId === getUser()?.id && (action === "upfront-exempt" || action === "upfront-restrict")) {
+        // Switched for the viewer's own account: widen or narrow this page's entry form at once.
+        const exempt = action === "upfront-exempt";
+        getUser().upfrontBandExempt = exempt;
+        if (exempt) document.documentElement.dataset.upfrontBand = "exempt";
+        else delete document.documentElement.dataset.upfrontBand;
+        document.dispatchEvent(new CustomEvent("fcn:upfront-band", { detail: { exempt } }));
+      }
       await loadAdminAccounts(done[action]);
     } catch (error) {
       adminAccountsError.textContent = error.message;

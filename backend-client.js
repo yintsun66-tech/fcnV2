@@ -540,7 +540,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=lifecycle-csv-suffix-v1")
+      adminControllerPromise = import("./backend-admin.mjs?v=upfront-exempt-v1")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,
@@ -656,8 +656,18 @@
     if (!passwordChangeDialog.open) passwordChangeDialog.showModal();
   }
 
+  // ADR 0076: tell the entry form (app.js) whether this account may ask for an Upfront / NotePrice
+  // outside 97-99. The Worker re-checks the account on every request, so this only spares a round trip.
+  function applyUpfrontBand(user) {
+    const exempt = Boolean(user?.upfrontBandExempt);
+    if (exempt) document.documentElement.dataset.upfrontBand = "exempt";
+    else delete document.documentElement.dataset.upfrontBand;
+    document.dispatchEvent(new CustomEvent("fcn:upfront-band", { detail: { exempt } }));
+  }
+
   function setUser(user) {
     state.user = user;
+    applyUpfrontBand(user);
     setMobileActionsExpanded(false);
     // Signed out, the bar stays on screen with only 登入: a dismissed login sheet was otherwise a dead end.
     userbar.hidden = Boolean(user?.passwordChangeRequired);
