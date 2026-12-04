@@ -92,7 +92,8 @@ const FINAL_VALUATION_REASONS = Object.freeze({
   NEAR_TIE: "最差與次差標的表現相差不到 0.5%",
   NEAR_BARRIER: "最差標的距轉換價或 KI 價不到 0.5%",
   AKI_PATH: "AKI 商品的最差標的介於 KI 價與轉換價之間，要看存續期間是否曾觸及 KI",
-  TERMS_MISSING: "缺轉換價，或下限價觀察方式無法判讀"
+  TERMS_MISSING: "缺轉換價，或下限價觀察方式無法判讀",
+  KO_POSSIBLE: "存續期間的收盤曾接近或達到 KO 價，可能已提前出場，請確認是否應為 K"
 });
 
 const OUTCOME_LABELS = Object.freeze({ E: "E 到期無交割", S: "S 轉換股票", K: "K 提前出場" });
@@ -220,7 +221,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       return `<tr>
         <td><strong>${escapeHtml(item.productCode)}</strong><br><small>${escapeHtml(item.issuer || "")}</small></td>
         <td>${escapeHtml(item.finalValuationDate)}</td>
-        <td>${(item.reasons || []).map(code => escapeHtml(finalValuationReasonText(code))).join("<br>") || "—"}</td>
+        <td>${(item.reasons || []).map(code => escapeHtml(finalValuationReasonText(code))).join("<br>") || "—"}${item.existingResult === "E" ? "<br><small>目前記錄為 E（回溯檢查）；判定 S 會改寫</small>" : ""}</td>
         <td>${legs.map(leg => `<span>${escapeHtml(finalValuationLegText(leg))}</span>`).join("<br>") || "—"}<br><small>${terms}</small></td>
         <td>${suggestion}</td>
         <td><div class="backend-registration-actions">
@@ -242,7 +243,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
         <td>${escapeHtml(item.finalValuationDate)}</td>
         <td>${escapeHtml(finalValuationOutcomeLabel(item.decidedResult))}${changed}</td>
         <td>${conversion}</td>
-        <td>${item.status === "RESOLVED" ? "人工判定" : "系統判定"}</td>
+        <td>${item.status === "RESOLVED" ? "人工判定" : "系統判定"}${item.existingResult === "E" ? (item.decidedResult === "E" ? "<br><small>確認原 E</small>" : "<br><small>原為 E，已改寫</small>") : ""}</td>
       </tr>`;
     }).join("");
     const reviewBlock = review.length ? `<details class="backend-lifecycle-reviews" open>
