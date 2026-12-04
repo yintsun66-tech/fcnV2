@@ -156,6 +156,8 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   const adminLifecycleLoadMore = document.querySelector("#backendLifecycleLoadMore");
   const adminLifecycleFilters = document.querySelector("#backendLifecycleFilters");
   const adminLifecycleFiltersReset = document.querySelector("#backendLifecycleFiltersReset");
+  const adminLifecycleTitle = document.querySelector("#backendLifecycleTitle");
+  const adminLifecycleStatusLabel = document.querySelector("#backendLifecycleStatusLabel");
   const rfqControlsDialog = document.querySelector("#backendRfqControls");
   const rfqControlsError = document.querySelector("#backendRfqControlsError");
   const rfqControlsStatus = document.querySelector("#backendRfqControlsStatus");
@@ -173,6 +175,8 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   let lifecycleLoading = false;
   let lifecycleHealthData = null;
   let lifecycleFinals = null;
+  // 債轉股 reuses this dialog: the same columns, only products recorded as S, plus 轉換標的.
+  let lifecycleConvertedMode = false;
 
   function formatPercent(value) {
     return Number.isFinite(value) ? `${Number(value.toFixed(6))}%` : "—";
@@ -319,7 +323,9 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   function renderLifecycleProducts(products) {
     adminLifecycleLoadMore.hidden = lifecycleProducts.length >= lifecycleTotal;
     if (!products.length) {
-      adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">目前沒有符合篩選條件的成交商品。</p>";
+      adminLifecycleList.innerHTML = lifecycleConvertedMode
+        ? "<p class=\"backend-archive-empty\">目前沒有符合篩選條件的債轉股商品。</p>"
+        : "<p class=\"backend-archive-empty\">目前沒有符合篩選條件的成交商品。</p>";
       return;
     }
     const underlyingCells = product => Array.from({ length: 5 }, (_, index) => {
@@ -341,7 +347,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       return `<button type="button" class="secondary" data-lifecycle-date-field="${escapeHtml(field)}" data-lifecycle-date-product="${escapeHtml(product.productCode)}" data-lifecycle-date-trade="${escapeHtml(product.tradeDate)}">待補・輸入</button>`;
     };
     adminLifecycleList.innerHTML = `<table class="backend-lifecycle-table"><thead><tr>
-      <th>交易日</th><th>最後評價日</th><th>到期日</th><th>提前到期日</th><th>狀態</th><th>發行機構</th>
+      <th>交易日</th><th>最後評價日</th><th>到期日</th><th>提前到期日</th><th>狀態</th>${lifecycleConvertedMode ? "<th>轉換標的</th>" : ""}<th>發行機構</th>
       <th>商品代號</th><th>Product</th><th>Currency</th><th>Guaranteed Periods (m)</th>
       <th>BBG Code 1</th><th>期初進場價 1</th><th>BBG Code 2</th><th>期初進場價 2</th>
       <th>BBG Code 3</th><th>期初進場價 3</th><th>BBG Code 4</th><th>期初進場價 4</th>
@@ -353,6 +359,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       <td>${dateCell(product, "finalValuationDate")}</td><td>${dateCell(product, "maturityDate")}</td>
       <td>${escapeHtml(product.earlyTerminationDate || "—")}</td>
       <td><span class="backend-lifecycle-status backend-lifecycle-status-${product.status === "expire" ? "expire" : "current"}">${escapeHtml(product.status)}</span></td>
+      ${lifecycleConvertedMode ? `<td><strong>${escapeHtml(product.conversionUnderlying || "—")}</strong></td>` : ""}
       <td><strong>${escapeHtml(product.issuerDisplayName || product.issuer)}</strong></td>
       <td><strong>${escapeHtml(product.productCode)}</strong></td>
       <td>${escapeHtml(product.productType)}</td><td>${escapeHtml(product.currency)}</td>
@@ -372,6 +379,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       const value = String(rawValue).trim();
       if (value) params.set(key, value);
     });
+    if (lifecycleConvertedMode) params.set("status", "CONVERTED");
     return params;
   }
 
@@ -394,8 +402,38 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     }
   }
 
+  function setLifecycleMode(converted) {
+    if (lifecycleConvertedMode !== converted) adminLifecycleFilters.reset();
+    lifecycleConvertedMode = converted;
+    adminLifecycleTitle.textContent = converted ? "債轉股商品一覽" : "商品資料一覽";
+    adminLifecycleStatusLabel.hidden = converted;
+  }
+
+  async function openConvertedProducts() {
+    if (!getUser()) return;
+    setLifecycleMode(true);
+    adminLifecycleError.textContent = "";
+    adminLifecycleHealth.innerHTML = "";
+    adminLifecycleHealth.hidden = true;
+    adminLifecycleExport.hidden = true;
+    adminLifecycleImport.hidden = true;
+    adminLifecycleReprocess.hidden = true;
+    clearLifecycleImport();
+    adminLifecycleNote.textContent = "到期轉換為股票（S）的商品，欄位與商品資料一覽相同，另列轉換標的。結果來自成交／到期郵件、CSV 上傳或期末評價自動判定。";
+    adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">正在載入債轉股商品…</p>";
+    adminLifecycleLoadMore.hidden = true;
+    if (!adminLifecycleDialog.open) adminLifecycleDialog.showModal();
+    try {
+      await loadLifecycleProducts(true);
+    } catch (error) {
+      adminLifecycleError.textContent = error.message;
+      adminLifecycleList.innerHTML = "";
+    }
+  }
+
   async function openLifecycleProducts() {
     if (!getUser()) return;
+    setLifecycleMode(false);
     const support = isSupportRole();
     adminLifecycleError.textContent = "";
     adminLifecycleHealth.innerHTML = "";
@@ -1294,6 +1332,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     openTimelines: openAdminRfqTimelines,
     openAccounts: openAdminAccounts,
     openLifecycleProducts,
+    openConvertedProducts,
     openRfqControls,
     openBlocklist
   };

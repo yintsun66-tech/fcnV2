@@ -53,6 +53,7 @@
       <button id="backendAdminBlocklist" type="button" class="secondary backend-mobile-collapsible" hidden>不得連結標的</button>
       <button id="backendAdminOps" type="button" class="secondary backend-mobile-collapsible" hidden>系統狀態</button>
       <button id="backendAdminLifecycle" type="button" class="secondary backend-mobile-collapsible" hidden>商品資料一覽</button>
+      <button id="backendAdminConverted" type="button" class="secondary backend-mobile-collapsible" hidden>債轉股商品</button>
       <button id="backendAdminOutbound" type="button" class="secondary backend-mobile-collapsible" hidden>管理者寄件紀錄</button>
       <button id="backendAdminTimelines" type="button" class="secondary backend-mobile-collapsible" hidden>RFQ 處理時間軸</button>
       <button id="backendLogout" type="button" class="secondary backend-mobile-collapsible">登出</button>
@@ -248,7 +249,7 @@
     <dialog id="backendLifecycleProducts" class="backend-dialog backend-accounts-dialog">
       <section class="backend-panel">
         <div class="backend-results-heading">
-          <div><p class="eyebrow">PRODUCT LIFECYCLE</p><h2>商品資料一覽</h2></div>
+          <div><p class="eyebrow">PRODUCT LIFECYCLE</p><h2 id="backendLifecycleTitle">商品資料一覽</h2></div>
           <div class="dialog-actions">
             <button id="backendLifecycleReprocess" type="button" class="secondary" hidden>重新解析待檢查郵件</button>
             <a id="backendLifecycleExport" class="guide-link" href="/api/v1/admin/lifecycle/export.csv" hidden>下載 44 欄 CSV</a>
@@ -269,7 +270,7 @@
           </select></label>
           <label>商品類型<select id="backendLifecycleProductType" name="productType"><option value="">全部</option><option>FCN</option><option>DAC</option></select></label>
           <label>幣別<select id="backendLifecycleCurrency" name="currency"><option value="">全部</option><option>USD</option><option>JPY</option><option>EUR</option><option>HKD</option><option>CNH</option><option>CAD</option><option>GBP</option><option>AUD</option><option>ZAR</option></select></label>
-          <label>狀態<select id="backendLifecycleStatusFilter" name="status"><option value="">全部</option><option value="CURRENT">未到期</option><option value="EXPIRE">expire</option><option value="PENDING">等待輸入</option></select></label>
+          <label id="backendLifecycleStatusLabel">狀態<select id="backendLifecycleStatusFilter" name="status"><option value="">全部</option><option value="CURRENT">未到期</option><option value="EXPIRE">expire</option><option value="PENDING">等待輸入</option></select></label>
           <div class="backend-lifecycle-filter-actions"><button type="submit">搜尋／篩選</button><button id="backendLifecycleFiltersReset" type="reset" class="secondary">清除</button></div>
         </form>
         <p id="backendLifecycleError" class="backend-error" role="alert"></p>
@@ -355,6 +356,7 @@
   const adminBlocklistButton = document.querySelector("#backendAdminBlocklist");
   const adminBlocklistDialog = document.querySelector("#backendBlocklist");
   const adminLifecycleButton = document.querySelector("#backendAdminLifecycle");
+  const adminConvertedButton = document.querySelector("#backendAdminConverted");
   const adminLifecycleDialog = document.querySelector("#backendLifecycleProducts");
   const adminOutboundButton = document.querySelector("#backendAdminOutbound");
   const adminOutboundDialog = document.querySelector("#backendOutboundArchive");
@@ -540,7 +542,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=final-valuation-v2")
+      adminControllerPromise = import("./backend-admin.mjs?v=converted-products-v1")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,
@@ -679,6 +681,7 @@
     adminBlocklistButton.hidden = !isSupport;
     adminOpsButton.hidden = !isSupport;
     adminLifecycleButton.hidden = !user;
+    adminConvertedButton.hidden = !user;
     adminOutboundButton.hidden = !user || user.role !== "ADMIN";
     adminTimelinesButton.hidden = !user || user.role !== "ADMIN";
     document.querySelector("#backendUser").textContent = user ? `${user.displayName}｜${user.branchName}` : "";
@@ -2133,6 +2136,7 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
   adminBlocklistButton.addEventListener("click", () => openAdminFeature("openBlocklist"));
   adminOpsButton.addEventListener("click", openOpsStatus);
   adminLifecycleButton.addEventListener("click", () => openAdminFeature("openLifecycleProducts"));
+  adminConvertedButton.addEventListener("click", () => openAdminFeature("openConvertedProducts"));
   addEventListener("popstate", () => {
     const analysis = currentAnalysisFromUrl();
     if (analysis && state.user) {
