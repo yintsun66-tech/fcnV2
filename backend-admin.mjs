@@ -83,6 +83,36 @@ export function lifecycleReviewProductLine(review, product) {
     : `${product.productCode}：未匯入`;
 }
 
+// ADR 0077: final valuation judgement. Clear cases are written by the system; these are the
+// reasons a product is left for ADMIN/PS to decide by hand.
+const FINAL_VALUATION_REASONS = Object.freeze({
+  CLOSE_UNAVAILABLE: "評價日收盤價抓不到（日股或資料商沒有資料），請依發行機構通知判定",
+  NOT_A_TRADING_DAY: "評價日當天該標的沒有交易",
+  SPLIT_SUSPECTED: "期初價與交易日收盤相差超過 15%，可能有股票分割",
+  NEAR_TIE: "最差與次差標的表現相差不到 0.5%",
+  NEAR_BARRIER: "最差標的距轉換價或 KI 價不到 0.5%",
+  AKI_PATH: "AKI 商品的最差標的介於 KI 價與轉換價之間，要看存續期間是否曾觸及 KI",
+  TERMS_MISSING: "缺轉換價，或下限價觀察方式無法判讀"
+});
+
+const OUTCOME_LABELS = Object.freeze({ E: "E 到期無交割", S: "S 轉換股票", K: "K 提前出場" });
+
+export function finalValuationReasonText(code) {
+  return FINAL_VALUATION_REASONS[code] || code || "原因不明";
+}
+
+export function finalValuationOutcomeLabel(result) {
+  return OUTCOME_LABELS[result] || "—";
+}
+
+export function finalValuationLegText(leg) {
+  const price = value => Number.isFinite(value)
+    ? value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+    : "—";
+  const change = Number.isFinite(leg?.performance) ? `${((leg.performance - 1) * 100).toFixed(1)}%` : "—";
+  return `${leg?.underlying || "—"}：期初 ${price(leg?.entry)}｜評價日收盤 ${price(leg?.close)}｜${change}`;
+}
+
 export function createAdminController({ request, getUser, escapeHtml, formatDateTime }) {
   const adminRegistrationReviewDialog = document.querySelector("#backendRegistrationReview");
   const adminRegistrationReviewList = document.querySelector("#backendRegistrationReviewList");
@@ -140,6 +170,8 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   let lifecycleProducts = [];
   let lifecycleTotal = 0;
   let lifecycleLoading = false;
+  let lifecycleHealthData = null;
+  let lifecycleFinals = null;
 
   function formatPercent(value) {
     return Number.isFinite(value) ? `${Number(value.toFixed(6))}%` : "—";
@@ -164,7 +196,95 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       <p>期初價：完成 ${prices.AVAILABLE || 0}｜待查 ${prices.PENDING || 0}｜暫無資料 ${prices.UNAVAILABLE || 0}</p>
       ${parserErrors ? `<p>解析錯誤：${parserErrors}</p>` : ""}
       <small>收件地址 ${escapeHtml(health.inboundAddress)}｜更新 ${escapeHtml(formatDateTime(health.generatedAt))}</small>
-    </article>${renderManualReviews(health.manualReviews || [])}`;
+    </article>${renderManualReviews(health.manualReviews || [])}${renderFinalValuations(lifecycleFinals)}`;
+    lifecycleHealthData = health;
+  }
+
+  async function refreshFinalValuations() {
+    lifecycleFinals = await request("/admin/lifecycle/final-valuations");
+    if (lifecycleHealthData) renderLifecycleHealth(lifecycleHealthData);
+  }
+
+  function renderFinalValuations(finals) {
+    if (!finals) return "";
+    const review = finals.review || [];
+    const decided = finals.decided || [];
+    const reviewRows = review.map(item => {
+      const legs = item.legs || [];
+      const suggested = item.suggestion?.underlying || "";
+      const options = legs.map(leg => `<option value="${escapeHtml(leg.underlying)}" ${leg.underlying === suggested ? "selected" : ""}>${escapeHtml(leg.underlying)}</option>`).join("");
+      const suggestion = item.suggestion
+        ? `${finalValuationOutcomeLabel(item.suggestion.result)}${item.suggestion.underlying ? `（${escapeHtml(item.suggestion.underlying)}）` : ""}`
+        : "—";
+      const terms = `轉換價 ${formatPercent(item.conversionPricePct)}｜KI ${item.downsideBarrierPct == null ? "無" : formatPercent(item.downsideBarrierPct)}（${escapeHtml(item.downsideObservationType || "—")}）`;
+      return `<tr>
+        <td><strong>${escapeHtml(item.productCode)}</strong><br><small>${escapeHtml(item.issuer || "")}</small></td>
+        <td>${escapeHtml(item.finalValuationDate)}</td>
+        <td>${(item.reasons || []).map(code => escapeHtml(finalValuationReasonText(code))).join("<br>") || "—"}</td>
+        <td>${legs.map(leg => `<span>${escapeHtml(finalValuationLegText(leg))}</span>`).join("<br>") || "—"}<br><small>${terms}</small></td>
+        <td>${suggestion}</td>
+        <td><div class="backend-registration-actions">
+          <button type="button" class="secondary" data-fv-product="${escapeHtml(item.productCode)}" data-fv-result="E">判定 E・到期無交割</button>
+          <select data-fv-underlying aria-label="${escapeHtml(item.productCode)} 轉換標的">${options}</select>
+          <input type="text" inputmode="decimal" data-fv-price aria-label="${escapeHtml(item.productCode)} 轉換時價格" placeholder="轉換時價格（空白＝評價日收盤）">
+          <button type="button" class="secondary" data-fv-product="${escapeHtml(item.productCode)}" data-fv-result="S" ${legs.length ? "" : "disabled"}>判定 S・轉換股票</button>
+        </div></td>
+      </tr>`;
+    }).join("");
+    const decidedRows = decided.map(item => {
+      const changed = item.result && item.decidedResult && item.result !== item.decidedResult
+        ? `<br><small>之後已改為 ${escapeHtml(finalValuationOutcomeLabel(item.result))}</small>` : "";
+      const conversion = item.conversionUnderlying
+        ? `${escapeHtml(item.conversionUnderlying)}｜執行價 ${escapeHtml(item.conversionStrikePrice ?? "—")}｜轉換時 ${escapeHtml(item.conversionPriceAtConversion ?? "—")}`
+        : "—";
+      return `<tr>
+        <td>${escapeHtml(item.productCode)}</td>
+        <td>${escapeHtml(item.finalValuationDate)}</td>
+        <td>${escapeHtml(finalValuationOutcomeLabel(item.decidedResult))}${changed}</td>
+        <td>${conversion}</td>
+        <td>${item.status === "RESOLVED" ? "人工判定" : "系統判定"}</td>
+      </tr>`;
+    }).join("");
+    const reviewBlock = review.length ? `<details class="backend-lifecycle-reviews" open>
+      <summary>到期判定待檢核（${review.length} 檔）</summary>
+      <p><small>系統以最後評價日收盤價判定；以下商品無法自動判定，請依發行機構通知選擇結果。之後上傳 CSV 仍可更正。</small></p>
+      <div class="backend-accounts-list"><table><thead><tr>
+        <th>商品</th><th>最後評價日</th><th>原因</th><th>各標的表現</th><th>系統建議</th><th>判定</th>
+      </tr></thead><tbody>${reviewRows}</tbody></table></div>
+    </details>` : "";
+    const decidedBlock = decided.length ? `<details class="backend-lifecycle-reviews">
+      <summary>最近 45 天的到期判定（${decided.length} 檔）</summary>
+      <div class="backend-accounts-list"><table><thead><tr>
+        <th>商品</th><th>最後評價日</th><th>結果</th><th>轉換標的</th><th>來源</th>
+      </tr></thead><tbody>${decidedRows}</tbody></table></div>
+    </details>` : "";
+    return reviewBlock + decidedBlock;
+  }
+
+  async function resolveFinalValuation(button) {
+    const productCode = button.dataset.fvProduct;
+    const result = button.dataset.fvResult;
+    const row = button.closest("tr");
+    const underlying = row?.querySelector("select[data-fv-underlying]")?.value || "";
+    const price = row?.querySelector("input[data-fv-price]")?.value.trim() || "";
+    const question = result === "E"
+      ? `確定將 ${productCode} 判定為到期無交割（E）？`
+      : `確定將 ${productCode} 判定為轉換股票（S），轉換標的 ${underlying}${price ? `、轉換時價格 ${price}` : ""}？`;
+    if (!window.confirm(question)) return;
+    button.disabled = true;
+    adminLifecycleError.textContent = "";
+    try {
+      await request("/admin/lifecycle/final-valuations/resolve", {
+        method: "POST",
+        body: JSON.stringify(result === "E"
+          ? { productCode, result }
+          : { productCode, result, conversionUnderlying: underlying, priceAtConversion: price || null })
+      });
+      await refreshFinalValuations();
+    } catch (error) {
+      adminLifecycleError.textContent = error.message;
+      button.disabled = false;
+    }
   }
 
   function renderManualReviews(reviews) {
@@ -278,6 +398,8 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     const support = isSupportRole();
     adminLifecycleError.textContent = "";
     adminLifecycleHealth.innerHTML = "";
+    lifecycleHealthData = null;
+    lifecycleFinals = null;
     adminLifecycleHealth.hidden = !support;
     adminLifecycleExport.hidden = !support;
     adminLifecycleImport.hidden = !support;
@@ -296,6 +418,11 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       adminLifecycleError.textContent = error.message;
       adminLifecycleHealth.innerHTML = "";
       adminLifecycleList.innerHTML = "";
+      return;
+    }
+    // The judgement list is a separate request so a failure there never hides the products.
+    if (support) {
+      await refreshFinalValuations().catch(error => { adminLifecycleError.textContent = error.message; });
     }
   }
 
@@ -1108,6 +1235,11 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     void loadLifecycleProducts().catch(error => { adminLifecycleError.textContent = error.message; });
   });
   adminLifecycleHealth.addEventListener("click", async event => {
+    const finalButton = event.target.closest("button[data-fv-result]");
+    if (finalButton) {
+      await resolveFinalValuation(finalButton);
+      return;
+    }
     const button = event.target.closest("button[data-review-id]");
     if (!button) return;
     const notNeeded = button.dataset.reviewResolution === "NOT_NEEDED";
