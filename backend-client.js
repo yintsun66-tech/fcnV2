@@ -542,7 +542,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=converted-products-v1")
+      adminControllerPromise = import("./backend-admin.mjs?v=converted-products-v2")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,

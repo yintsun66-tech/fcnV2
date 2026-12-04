@@ -347,7 +347,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       return `<button type="button" class="secondary" data-lifecycle-date-field="${escapeHtml(field)}" data-lifecycle-date-product="${escapeHtml(product.productCode)}" data-lifecycle-date-trade="${escapeHtml(product.tradeDate)}">待補・輸入</button>`;
     };
     adminLifecycleList.innerHTML = `<table class="backend-lifecycle-table"><thead><tr>
-      <th>交易日</th><th>最後評價日</th><th>到期日</th><th>提前到期日</th><th>狀態</th>${lifecycleConvertedMode ? "<th>轉換標的</th>" : ""}<th>發行機構</th>
+      <th>交易日</th><th>最後評價日</th><th>到期日</th><th>提前到期日</th><th>狀態</th>${lifecycleConvertedMode ? "<th>轉換標的</th><th>轉換價</th>" : ""}<th>發行機構</th>
       <th>商品代號</th><th>Product</th><th>Currency</th><th>Guaranteed Periods (m)</th>
       <th>BBG Code 1</th><th>期初進場價 1</th><th>BBG Code 2</th><th>期初進場價 2</th>
       <th>BBG Code 3</th><th>期初進場價 3</th><th>BBG Code 4</th><th>期初進場價 4</th>
@@ -359,7 +359,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       <td>${dateCell(product, "finalValuationDate")}</td><td>${dateCell(product, "maturityDate")}</td>
       <td>${escapeHtml(product.earlyTerminationDate || "—")}</td>
       <td><span class="backend-lifecycle-status backend-lifecycle-status-${product.status === "expire" ? "expire" : "current"}">${escapeHtml(product.status)}</span></td>
-      ${lifecycleConvertedMode ? `<td><strong>${escapeHtml(product.conversionUnderlying || "—")}</strong></td>` : ""}
+      ${lifecycleConvertedMode ? `<td><strong>${escapeHtml(product.conversionUnderlying || "—")}</strong></td><td>${escapeHtml(product.conversionStrikePrice || "—")}</td>` : ""}
       <td><strong>${escapeHtml(product.issuerDisplayName || product.issuer)}</strong></td>
       <td><strong>${escapeHtml(product.productCode)}</strong></td>
       <td>${escapeHtml(product.productType)}</td><td>${escapeHtml(product.currency)}</td>
@@ -419,7 +419,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     adminLifecycleImport.hidden = true;
     adminLifecycleReprocess.hidden = true;
     clearLifecycleImport();
-    adminLifecycleNote.textContent = "到期轉換為股票（S）的商品，欄位與商品資料一覽相同，另列轉換標的。結果來自成交／到期郵件、CSV 上傳或期末評價自動判定。";
+    adminLifecycleNote.textContent = "到期轉換為股票（S）的商品，欄位與商品資料一覽相同，另列轉換標的與轉換價（期初價 × Strike %）。結果來自成交／到期郵件、CSV 上傳或期末評價自動判定。";
     adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">正在載入債轉股商品…</p>";
     adminLifecycleLoadMore.hidden = true;
     if (!adminLifecycleDialog.open) adminLifecycleDialog.showModal();
