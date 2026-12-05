@@ -255,6 +255,7 @@
             <a id="backendLifecycleExport" class="guide-link" href="/api/v1/admin/lifecycle/export.csv" hidden>下載 44 欄 CSV</a>
             <button id="backendLifecycleImport" type="button" class="secondary" hidden>上傳 CSV 新增／更正</button>
             <input id="backendLifecycleImportFile" type="file" accept=".csv,text/csv" hidden />
+            <button id="backendConvertedExport" type="button" class="secondary" hidden>下載 CSV</button>
             <button id="closeBackendLifecycleProducts" type="button" class="secondary">關閉</button>
           </div>
         </div>
@@ -542,7 +543,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=converted-products-v2")
+      adminControllerPromise = import("./backend-admin.mjs?v=converted-products-v3")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,

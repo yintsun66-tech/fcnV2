@@ -7,6 +7,41 @@ export function parseManualEntryPrice(text) {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+// 債轉股 CSV: the columns the converted view shows, in its order, as it shows them.
+function lifecyclePercentText(value) {
+  return Number.isFinite(value) ? `${Number(value.toFixed(6))}%` : "";
+}
+
+function csvField(value) {
+  let text = value == null ? "" : String(value);
+  // A cell Excel would read as a formula is written as text.
+  if (/^[=+@\t\r]/u.test(text)) text = `'${text}`;
+  return /[",\r\n]/u.test(text) ? `"${text.replaceAll("\"", "\"\"")}"` : text;
+}
+
+export function convertedProductsCsv(products) {
+  const header = ["交易日", "最後評價日", "到期日", "提前到期日", "狀態", "轉換標的", "轉換價", "發行機構", "商品代號",
+    "Product", "Currency", "Guaranteed Periods (m)",
+    ...[1, 2, 3, 4, 5].flatMap(index => [`BBG Code ${index}`, `期初進場價 ${index}`]),
+    "Strike (%)", "KO Type", "KO Barrier (%)", "Coupon p.a. (%)", "NotePrice (%)", "Tenor", "Barrier Type",
+    "KI Barrier (%)", "Observation Frequency"];
+  const rows = (products || []).map(product => [
+    product.tradeDate, product.finalValuationDate, product.maturityDate, product.earlyTerminationDate, product.status,
+    product.conversionUnderlying, product.conversionStrikePrice, product.issuerDisplayName || product.issuer,
+    product.productCode, product.productType, product.currency, product.guaranteedPeriodsMonths,
+    ...[0, 1, 2, 3, 4].flatMap(index => {
+      const item = (product.underlyings || [])[index];
+      const price = Number(item?.initialEntryPrice);
+      return [item?.underlying, item?.initialEntryPrice == null || !Number.isFinite(price) ? "" : price.toFixed(2)];
+    }),
+    lifecyclePercentText(product.conversionPricePct), product.koObservationType, lifecyclePercentText(product.koBarrierPct),
+    lifecyclePercentText(product.couponPaPct), lifecyclePercentText(product.notePricePct), product.tenorLabel,
+    product.downsideObservationType, lifecyclePercentText(product.downsideBarrierPct), product.paymentFrequency
+  ]);
+  // The BOM makes Excel read the file as UTF-8.
+  return `\uFEFF${[header, ...rows].map(row => row.map(csvField).join(",")).join("\r\n")}\r\n`;
+}
+
 const LIFECYCLE_DATE_LABELS = Object.freeze({ finalValuationDate: "最後評價日", maturityDate: "到期日" });
 const MAX_LIFECYCLE_IMPORT_BYTES = 2 * 1024 * 1024;
 
@@ -158,6 +193,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   const adminLifecycleFiltersReset = document.querySelector("#backendLifecycleFiltersReset");
   const adminLifecycleTitle = document.querySelector("#backendLifecycleTitle");
   const adminLifecycleStatusLabel = document.querySelector("#backendLifecycleStatusLabel");
+  const adminConvertedExport = document.querySelector("#backendConvertedExport");
   const rfqControlsDialog = document.querySelector("#backendRfqControls");
   const rfqControlsError = document.querySelector("#backendRfqControlsError");
   const rfqControlsStatus = document.querySelector("#backendRfqControlsStatus");
@@ -407,7 +443,41 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     lifecycleConvertedMode = converted;
     adminLifecycleTitle.textContent = converted ? "債轉股商品一覽" : "商品資料一覽";
     adminLifecycleStatusLabel.hidden = converted;
+    adminConvertedExport.hidden = !converted;
   }
+
+  // Every page under the current filters, not only the rows loaded so far.
+  async function exportConvertedProducts() {
+    adminConvertedExport.disabled = true;
+    adminLifecycleError.textContent = "";
+    try {
+      const products = [];
+      let total = Infinity;
+      while (products.length < total) {
+        const params = lifecycleFilterParams();
+        params.set("offset", String(products.length));
+        const response = await request(`/lifecycle/products?${params}`);
+        const page = response.products || [];
+        products.push(...page);
+        total = Number(response.total ?? products.length);
+        if (!page.length) break;
+      }
+      const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+      const url = URL.createObjectURL(new Blob([convertedProductsCsv(products)], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `債轉股商品-${date}.csv`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      adminLifecycleError.textContent = error.message;
+    } finally {
+      adminConvertedExport.disabled = false;
+    }
+  }
+  adminConvertedExport.addEventListener("click", () => { void exportConvertedProducts(); });
 
   async function openConvertedProducts() {
     if (!getUser()) return;
@@ -419,7 +489,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     adminLifecycleImport.hidden = true;
     adminLifecycleReprocess.hidden = true;
     clearLifecycleImport();
-    adminLifecycleNote.textContent = "到期轉換為股票（S）的商品，欄位與商品資料一覽相同，另列轉換標的與轉換價（期初價 × Strike %）。結果來自成交／到期郵件、CSV 上傳或期末評價自動判定。";
+    adminLifecycleNote.textContent = "到期轉換為股票（S）的商品，欄位與商品資料一覽相同，另列轉換標的與轉換價（期初價 × Strike %）；可依目前篩選下載 CSV。結果來自成交／到期郵件、CSV 上傳或期末評價自動判定。";
     adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">正在載入債轉股商品…</p>";
     adminLifecycleLoadMore.hidden = true;
     if (!adminLifecycleDialog.open) adminLifecycleDialog.showModal();
