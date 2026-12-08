@@ -30,6 +30,10 @@
     rfqListScope: "active",
     rfqListCursor: null,
     rfqListItems: [],
+    // 已儲存 (ADR 0078): the saved entries, and their names by RFQ id for the 儲存 buttons.
+    savedRfqs: [],
+    savedNames: new Map(),
+    savedLoaded: false,
     rfqListSummary: { activeCount: 0, unrankedLateReplyCount: 0 },
     lateSummaryAt: 0
   };
@@ -143,6 +147,7 @@
           <button type="button" class="secondary" data-rfq-scope="active" aria-selected="true">進行中</button>
           <button type="button" class="secondary" data-rfq-scope="completed" aria-selected="false">已完成</button>
           <button type="button" class="secondary" data-rfq-scope="all" aria-selected="false">全部</button>
+          <button type="button" class="secondary" data-rfq-scope="saved" aria-selected="false">已儲存</button>
         </div>
         <p id="backendRfqHistoryError" class="backend-error" role="alert"></p>
         <p id="backendRfqHistoryStatus" class="backend-admin-status" role="status"></p>
@@ -669,6 +674,10 @@
   }
 
   function setUser(user) {
+    if (state.user?.id !== user?.id) {
+      applySavedRfqs([]);
+      state.savedLoaded = false;
+    }
     state.user = user;
     applyUpfrontBand(user);
     setMobileActionsExpanded(false);
@@ -710,6 +719,7 @@
   }
 
   const activeWorkflowStatuses = new Set(["DRAFT", "VALIDATED", "QUEUED", "SENDING", "WAITING", "PARTIAL", "FINALIZING"]);
+  const finishedWorkflowStatuses = new Set(["COMPLETED", "NO_VALID_QUOTE", "FAILED", "CANCELLED"]);
   const workflowLabels = {
     DRAFT: "草稿",
     VALIDATED: "準備寄送",
@@ -862,11 +872,17 @@
       const hide = isActive && !unsentDraft
         ? ""
         : ` <button type="button" class="secondary" data-hide-rfq="${escapeHtml(rfq.id)}">刪除</button>`;
+      // 儲存 names a finished request so it can be re-quoted later from 已儲存 (ADR 0078).
+      const savedName = state.savedNames.get(rfq.id);
+      const save = finishedWorkflowStatuses.has(rfq.workflowStatus)
+        ? ` <button type="button" class="secondary" data-save-rfq="${escapeHtml(rfq.id)}">${savedName ? "改名" : "儲存"}</button>`
+        : "";
       return `<article class="backend-rfq-card status-${escapeHtml(rfq.workflowStatus.toLowerCase())}">
         <header>
           <div><strong>${escapeHtml(rfq.id)}</strong><small>${escapeHtml(formatDateTime(rfq.createdAt))}</small></div>
           <span>${escapeHtml(workflowLabels[rfq.workflowStatus] || rfq.workflowStatus)}</span>
         </header>
+        ${savedName ? `<p class="backend-rfq-saved-name">已儲存：${escapeHtml(savedName)}</p>` : ""}
         <p class="backend-rfq-underlyings">${escapeHtml(underlyings.join(" / ") || "尚無連結標的")}${remainingTrades ? ` <small>等 ${remainingTrades + 1} 筆交易</small>` : ""}</p>
         <div class="backend-rfq-meta">
           <span>${escapeHtml(rfq.firstTrade?.targetField || "—")}</span>
@@ -876,9 +892,100 @@
         </div>
         ${rfq.hasUnrankedLateReplies ? '<p class="backend-rfq-late">有晚到報價，可開啟結果並執行版本化重新排名。</p>' : ""}
         ${expected ? `<div class="backend-rfq-progress"><span style="width:${percent}%"></span></div><small>已處理 ${terminal}/${expected} 家發行機構</small>` : ""}
-        <footer><span>${escapeHtml(rfqTimingText(rfq))}</span><span class="backend-rfq-actions">${hide}${requeue}<button type="button" class="primary" data-open-rfq="${escapeHtml(rfq.id)}">${action}</button></span></footer>
+        <footer><span>${escapeHtml(rfqTimingText(rfq))}</span><span class="backend-rfq-actions">${hide}${save}${requeue}<button type="button" class="primary" data-open-rfq="${escapeHtml(rfq.id)}">${action}</button></span></footer>
       </article>`;
     }).join("");
+  }
+
+  function renderCurrentRfqList() {
+    if (state.rfqListScope === "saved") renderSavedRfqs();
+    else renderRfqHistory();
+  }
+
+  // 已儲存 (ADR 0078): named, finished requests the user chose to keep. The main action is
+  // 再詢一次, which refills the entry form exactly as it does from a finished card and sends nothing.
+  function renderSavedRfqs() {
+    if (!state.savedRfqs.length) {
+      rfqHistoryList.innerHTML = "<p class=\"backend-rfq-empty\">還沒有儲存的詢價。在「已完成」的詢價按「儲存」並命名，之後就能從這裡再詢一次。</p>";
+      return;
+    }
+    rfqHistoryList.innerHTML = state.savedRfqs.map(saved => {
+      const underlyings = Array.isArray(saved.firstTrade?.underlyings) ? saved.firstTrade.underlyings : [];
+      const id = escapeHtml(saved.rfqId);
+      return `<article class="backend-rfq-card backend-rfq-saved-card status-${escapeHtml(String(saved.workflowStatus).toLowerCase())}">
+        <header>
+          <div><strong>${escapeHtml(saved.name)}</strong><small>${id}・詢價於 ${escapeHtml(formatDateTime(saved.createdAt))}</small></div>
+          <span>${escapeHtml(workflowLabels[saved.workflowStatus] || saved.workflowStatus)}</span>
+        </header>
+        <p class="backend-rfq-underlyings">${escapeHtml(underlyings.join(" / ") || "尚無連結標的")}${Number(saved.tradeCount) > 1 ? ` <small>等 ${escapeHtml(saved.tradeCount)} 筆交易</small>` : ""}</p>
+        <div class="backend-rfq-meta">
+          <span>${escapeHtml(saved.firstTrade?.targetField || "—")}</span>
+          <span>${escapeHtml(saved.tradeCount)} 筆交易</span>
+        </div>
+        <footer><span>儲存於 ${escapeHtml(formatDateTime(saved.savedAt))}</span><span class="backend-rfq-actions"><button type="button" class="secondary" data-unsave-rfq="${id}">移除</button> <button type="button" class="secondary" data-save-rfq="${id}">改名</button> <button type="button" class="secondary" data-open-rfq="${id}">查看結果</button> <button type="button" class="primary" data-requeue-rfq="${id}">再詢一次</button></span></footer>
+      </article>`;
+    }).join("");
+  }
+
+  function applySavedRfqs(savedRfqs) {
+    state.savedRfqs = Array.isArray(savedRfqs) ? savedRfqs : [];
+    state.savedNames = new Map(state.savedRfqs.map(saved => [saved.rfqId, saved.name]));
+    state.savedLoaded = true;
+  }
+
+  async function loadSavedRfqs() {
+    const payload = await request("/saved-rfqs");
+    applySavedRfqs(payload.savedRfqs);
+  }
+
+  // 儲存／改名: one prompt for the name; saving an RFQ that is already saved renames it.
+  async function saveRfqWithName(button) {
+    const rfqId = button.dataset.saveRfq;
+    if (!/^rfq_[A-Za-z0-9-]+$/u.test(rfqId)) return;
+    const listed = state.rfqListItems.find(rfq => rfq.id === rfqId)
+      || state.savedRfqs.find(saved => saved.rfqId === rfqId);
+    const current = state.savedNames.get(rfqId);
+    const underlyings = listed?.firstTrade?.underlyings;
+    const suggestion = current || (Array.isArray(underlyings) ? underlyings.join(" / ") : "").slice(0, 40);
+    const entered = window.prompt(current ? "輸入新的名稱（最多 40 字）：" : "為這筆詢價命名，之後可在「已儲存」再詢一次（最多 40 字）：", suggestion);
+    if (entered === null) return;
+    const name = entered.replace(/[\s　]+/gu, " ").trim();
+    rfqHistoryError.textContent = "";
+    rfqHistoryStatus.textContent = "";
+    if (!name) { rfqHistoryError.textContent = "請輸入名稱。"; return; }
+    if ([...name].length > 40) { rfqHistoryError.textContent = "名稱最多 40 個字。"; return; }
+    button.disabled = true;
+    try {
+      const payload = await request(`/rfqs/${encodeURIComponent(rfqId)}/save`, { method: "POST", body: JSON.stringify({ name }) });
+      await loadSavedRfqs();
+      renderCurrentRfqList();
+      rfqHistoryStatus.textContent = current
+        ? `已改名為「${payload.savedRfq.name}」。`
+        : `已儲存為「${payload.savedRfq.name}」，可在「已儲存」再詢一次。`;
+    } catch (error) {
+      rfqHistoryError.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  // 移除 takes the entry out of 已儲存 only; the RFQ itself and its place in the list stay.
+  async function unsaveRfq(button) {
+    const rfqId = button.dataset.unsaveRfq;
+    const name = state.savedNames.get(rfqId) || rfqId;
+    if (!window.confirm(`從「已儲存」移除「${name}」？原本的詢價與結果不受影響。`)) return;
+    button.disabled = true;
+    rfqHistoryError.textContent = "";
+    rfqHistoryStatus.textContent = "";
+    try {
+      await request(`/rfqs/${encodeURIComponent(rfqId)}/unsave`, { method: "POST", body: "{}" });
+      applySavedRfqs(state.savedRfqs.filter(saved => saved.rfqId !== rfqId));
+      renderCurrentRfqList();
+      rfqHistoryStatus.textContent = `已從「已儲存」移除「${name}」。`;
+    } catch (error) {
+      rfqHistoryError.textContent = error.message;
+      button.disabled = false;
+    }
   }
 
   // 刪除 hides the RFQ from this list only; the RFQ and its records stay for audit (ADR 0060).
@@ -908,6 +1015,19 @@
       state.rfqListItems = [];
       rfqHistoryList.innerHTML = "<p class=\"backend-rfq-empty\">正在載入詢價紀錄…</p>";
     }
+    if (state.rfqListScope === "saved") {
+      rfqLoadMoreButton.hidden = true;
+      try {
+        await loadSavedRfqs();
+        renderSavedRfqs();
+      } catch (error) {
+        rfqHistoryError.textContent = error.message;
+        rfqHistoryList.innerHTML = "";
+      }
+      return;
+    }
+    // The saved names label the 儲存／改名 buttons; one small read per dialog session.
+    if (!state.savedLoaded) await loadSavedRfqs().catch(() => {});
     const parameters = new URLSearchParams({ scope: state.rfqListScope, limit: "20" });
     if (append && state.rfqListCursor) parameters.set("cursor", state.rfqListCursor);
     try {
@@ -2021,6 +2141,10 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
     if (requeueTarget) { void requeueRfq(requeueTarget); return; }
     const hideTarget = event.target.closest("[data-hide-rfq]");
     if (hideTarget) { void hideRfqFromList(hideTarget); return; }
+    const saveTarget = event.target.closest("[data-save-rfq]");
+    if (saveTarget) { void saveRfqWithName(saveTarget); return; }
+    const unsaveTarget = event.target.closest("[data-unsave-rfq]");
+    if (unsaveTarget) { void unsaveRfq(unsaveTarget); return; }
     const target = event.target.closest("[data-open-rfq]");
     if (target) void openRfq(target.dataset.openRfq);
   });

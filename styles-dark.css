@@ -48,6 +48,7 @@
 .guide-shell h1, .backend-analysis-header h1, .entry-workspace-header h2 { color: var(--label); }
 .backend-health-grid strong, .backend-analysis-terms b, .backend-market-context-card dd,
 .backend-rfq-card header strong, .backend-rfq-underlyings { color: var(--label); }
+.backend-rfq-saved-name { color: #6fdcbc; }
 .notice, .backend-analysis-note, .guide-intro, .hotlist-note { color: var(--label-2); }
 .market-holiday-alert { background: linear-gradient(135deg, #3b2508, #241b0d); border-color: #f0a43a; color: #fff4dd; }
 .market-holiday-heading .eyebrow { color: #ffc46b; }
