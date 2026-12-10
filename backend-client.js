@@ -548,7 +548,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=converted-products-v3")
+      adminControllerPromise = import("./backend-admin.mjs?v=ko-schedule-v1")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,

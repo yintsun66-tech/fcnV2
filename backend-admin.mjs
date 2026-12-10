@@ -141,6 +141,21 @@ export function finalValuationOutcomeLabel(result) {
   return OUTCOME_LABELS[result] || "—";
 }
 
+// ADR 0080: what the KO schedule found for a review that may have knocked out.
+export function finalValuationKoText(ko) {
+  if (!ko) return "";
+  if (ko.status === "UNKNOWN") {
+    const why = { STEP_DOWN: "KO 價逐期遞減，系統尚未支援", ENTRY: "缺期初價", TERMS: "缺 KO 價", CALENDAR: "收盤資料不足" }[ko.reason];
+    return `無法計算 KO：${why || "條件不足"}`;
+  }
+  const parts = [`發行日 ${ko.issueDate || "—"}`, `觀察起 ${ko.observationStart || "—"}`];
+  if (ko.status === "KO") parts.push(`KO 日 ${ko.koDate}`);
+  if (ko.status === "NEAR") parts.push(`${ko.koDate} 收盤距 KO 價不到 0.5%`);
+  if (ko.coupon) parts.push(`當期配息 第 ${ko.coupon.period} 期 ${ko.coupon.n}/${ko.coupon.N}`);
+  if (ko.suggestedEarlyTerminationDate) parts.push(`建議提前到期日 ${ko.suggestedEarlyTerminationDate}`);
+  return parts.join("｜");
+}
+
 export function finalValuationLegText(leg) {
   const price = value => Number.isFinite(value)
     ? value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })
@@ -261,7 +276,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       return `<tr>
         <td><strong>${escapeHtml(item.productCode)}</strong><br><small>${escapeHtml(item.issuer || "")}</small></td>
         <td>${escapeHtml(item.finalValuationDate)}</td>
-        <td>${(item.reasons || []).map(code => escapeHtml(finalValuationReasonText(code))).join("<br>") || "—"}${item.existingResult === "E" ? "<br><small>目前記錄為 E（回溯檢查）；判定 S 會改寫</small>" : ""}</td>
+        <td>${(item.reasons || []).map(code => escapeHtml(finalValuationReasonText(code))).join("<br>") || "—"}${item.existingResult === "E" ? "<br><small>目前記錄為 E（回溯檢查）；判定 S 或 K 會改寫</small>" : ""}${item.ko ? `<br><small>${escapeHtml(finalValuationKoText(item.ko))}</small>` : ""}</td>
         <td>${legs.map(leg => `<span>${escapeHtml(finalValuationLegText(leg))}</span>`).join("<br>") || "—"}<br><small>${terms}</small></td>
         <td>${suggestion}</td>
         <td><div class="backend-registration-actions">
@@ -269,6 +284,8 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
           <select data-fv-underlying aria-label="${escapeHtml(item.productCode)} 轉換標的">${options}</select>
           <input type="text" inputmode="decimal" data-fv-price aria-label="${escapeHtml(item.productCode)} 轉換時價格" placeholder="轉換時價格（空白＝評價日收盤）">
           <button type="button" class="secondary" data-fv-product="${escapeHtml(item.productCode)}" data-fv-result="S" ${legs.length ? "" : "disabled"}>判定 S・轉換股票</button>
+          ${(item.reasons || []).includes("KO_POSSIBLE") ? `<input type="text" inputmode="numeric" data-fv-early aria-label="${escapeHtml(item.productCode)} 提前到期日" placeholder="提前到期日 2026/11/02" value="${escapeHtml(item.ko?.suggestedEarlyTerminationDate || "")}">
+          <button type="button" class="secondary" data-fv-product="${escapeHtml(item.productCode)}" data-fv-result="K">判定 K・提前出場</button>` : ""}
         </div></td>
       </tr>`;
     }).join("");
@@ -281,7 +298,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       return `<tr>
         <td>${escapeHtml(item.productCode)}</td>
         <td>${escapeHtml(item.finalValuationDate)}</td>
-        <td>${escapeHtml(finalValuationOutcomeLabel(item.decidedResult))}${changed}</td>
+        <td>${escapeHtml(finalValuationOutcomeLabel(item.decidedResult || item.result))}${changed}</td>
         <td>${conversion}</td>
         <td>${item.status === "RESOLVED" ? "人工判定" : "系統判定"}${item.existingResult === "E" ? (item.decidedResult === "E" ? "<br><small>確認原 E</small>" : "<br><small>原為 E，已改寫</small>") : ""}</td>
       </tr>`;
@@ -308,9 +325,16 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     const row = button.closest("tr");
     const underlying = row?.querySelector("select[data-fv-underlying]")?.value || "";
     const price = row?.querySelector("input[data-fv-price]")?.value.trim() || "";
+    const early = row?.querySelector("input[data-fv-early]")?.value.trim() || "";
+    if (result === "K" && !early) {
+      adminLifecycleError.textContent = `請先填 ${productCode} 的提前到期日。`;
+      return;
+    }
     const question = result === "E"
       ? `確定將 ${productCode} 判定為到期無交割（E）？`
-      : `確定將 ${productCode} 判定為轉換股票（S），轉換標的 ${underlying}${price ? `、轉換時價格 ${price}` : ""}？`;
+      : result === "K"
+        ? `確定將 ${productCode} 判定為提前出場（K），提前到期日 ${early}？`
+        : `確定將 ${productCode} 判定為轉換股票（S），轉換標的 ${underlying}${price ? `、轉換時價格 ${price}` : ""}？`;
     if (!window.confirm(question)) return;
     button.disabled = true;
     adminLifecycleError.textContent = "";
@@ -319,7 +343,9 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
         method: "POST",
         body: JSON.stringify(result === "E"
           ? { productCode, result }
-          : { productCode, result, conversionUnderlying: underlying, priceAtConversion: price || null })
+          : result === "K"
+            ? { productCode, result, earlyTerminationDate: early }
+            : { productCode, result, conversionUnderlying: underlying, priceAtConversion: price || null })
       });
       await refreshFinalValuations();
     } catch (error) {
@@ -915,7 +941,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
         <td>${escapeHtml(account.displayName)}<br><small>${escapeHtml(account.username)}</small></td>
         <td>${escapeHtml(account.branchName)}</td>
         <td>${escapeHtml(accountRoleLabel(account.role))}${account.upfrontBandExempt ? "<br><small>手收不限</small>" : ""}</td>
-        <td>${escapeHtml(accountStatusLabel(account.status))}</td>
+        <td>${escapeHtml(accountStatusLabel(account.status))}${account.lastSelfResetAt ? `<br><small class="backend-account-mark">自助重置 ${escapeHtml(formatDateTime(account.lastSelfResetAt))}</small>` : ""}${account.lastRfqLimitAt ? `<br><small class="backend-account-mark">詢價上限 ${escapeHtml(formatDateTime(account.lastRfqLimitAt))}</small>` : ""}</td>
         <td>${account.lastSeenAt ? escapeHtml(formatDateTime(account.lastSeenAt)) : "尚未登入"}</td>
         <td class="backend-registration-actions">${actions.join("") || "—"}</td>
       </tr>`;
