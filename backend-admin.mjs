@@ -851,7 +851,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     const providerUsage = Array.isArray(health.providerUsageToday) ? health.providerUsageToday : [];
     adminMarketHealth.innerHTML = `
       <section class="backend-health-panel">
-        <header><h3>SEC／Alpha Vantage 公開資料快取</h3><small>不含 API Key、使用者資料或上游回應全文</small></header>
+        <header><h3>SEC／Twelve Data 公開資料快取</h3><small>不含 API Key、使用者資料或上游回應全文</small></header>
         ${sources.length ? `<div class="backend-health-grid">${sources.map(item => `
           <article>
             <b>${escapeHtml(item.source)}｜${escapeHtml(item.status)}</b>

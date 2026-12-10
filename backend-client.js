@@ -548,7 +548,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=ko-schedule-v1")
+      adminControllerPromise = import("./backend-admin.mjs?v=provider-label-v1")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,
@@ -789,7 +789,7 @@
 
   function loadAnalysisController() {
     if (!analysisControllerPromise) {
-      analysisControllerPromise = import("./backend-analysis.mjs?v=performance-modules-v1")
+      analysisControllerPromise = import("./backend-analysis.mjs?v=provider-label-v1")
         .then(({ createAnalysisController }) => createAnalysisController({
           request,
           escapeHtml,

@@ -203,7 +203,7 @@ export function createAnalysisController({
     return `<details class="backend-market-resources">
       <summary>每日市場資料與標的靈感</summary>
       <div class="backend-market-resources-body">
-        <p class="backend-analysis-note">Alpha Vantage 只提供此標的前一交易日的收盤價與日線統計，用於帶入上方參考現價。市場熱門榜已移至首頁，改由 TradingView 提供。這些內容只供參考，不會改變詢價、正式排名或報價圖。</p>
+        <p class="backend-analysis-note">Twelve Data 只提供此標的前一交易日的收盤價與日線統計，用於帶入上方參考現價。市場熱門榜已移至首頁，改由 TradingView 提供。這些內容只供參考，不會改變詢價、正式排名或報價圖。</p>
         <div class="backend-market-consent">
           <label><input type="checkbox" data-market-consent${consentChecked}> 我了解載入圖表後，TradingView 會收到我的 IP、瀏覽器資訊與所選股票代碼；不會傳送 RFQ、行編、分行、報價或發行機構資料。</label>
         </div>
@@ -217,7 +217,7 @@ export function createAnalysisController({
         <div class="backend-market-context" data-market-context aria-live="polite"></div>
         <div class="backend-market-widget" data-market-widget></div>` : `<p class="backend-market-status">目前標的沒有可確認的美股交易所代碼，因此不載入外部圖表。</p>`}
         <div class="backend-market-links">${links}</div>
-        <p class="backend-market-source-note">前收與日線統計來源：Alpha Vantage（免費資料為收盤後更新）。圖表與首頁熱門榜來源：TradingView（可能為即時、延遲或收盤資料，依市場與方案而異）。連結來源：Yahoo Finance、Google Trends、Cboe、Options Industry Council。所有內容均為公開資訊參考，不構成投資建議。</p>
+        <p class="backend-market-source-note">前收與日線統計來源：Twelve Data（收盤後更新）。圖表與首頁熱門榜來源：TradingView（可能為即時、延遲或收盤資料，依市場與方案而異）。連結來源：Yahoo Finance、Google Trends、Cboe、Options Industry Council。所有內容均為公開資訊參考，不構成投資建議。</p>
       </div>
     </details>`;
   }
@@ -357,7 +357,7 @@ export function createAnalysisController({
         </article>`
       : `<article class="backend-market-context-card"><header><h3>前一交易日收盤價</h3><span>${escapeHtml(publicSourceStatus(equityDaily))}</span></header><p>目前無法取得此標的的前一交易日股價。</p></article>`;
     host.innerHTML = `<div class="backend-market-context-grid">${secContent}${alphaContent}</div>
-      <p class="backend-market-source-note">SEC／Alpha Vantage 資料僅供公開資訊參考。前收可作為上方試算的起始值，但不會寫回詢價條件、正式排名或報價圖。</p>`;
+      <p class="backend-market-source-note">SEC／Twelve Data 資料僅供公開資訊參考。前收可作為上方試算的起始值，但不會寫回詢價條件、正式排名或報價圖。</p>`;
   }
 
   async function loadMarketContext(container, button) {
@@ -371,7 +371,7 @@ export function createAnalysisController({
     button.disabled = true;
     const original = button.textContent;
     button.textContent = "載入中…";
-    host.innerHTML = "<p class=\"backend-market-status\">正在讀取 SEC 與 Alpha Vantage 公開資料…</p>";
+    host.innerHTML = "<p class=\"backend-market-status\">正在讀取 SEC 與 Twelve Data 公開資料…</p>";
     try {
       const payload = await marketContextRequest(descriptor);
       renderMarketContext(container, payload.marketContext);
@@ -394,7 +394,7 @@ export function createAnalysisController({
   }
 
   function alphaSpotSourceHtml(underlying, equity, mode) {
-    const summary = `Alpha Vantage 前一交易日 ${equity.tradingDate} 收盤 USD ${marketNumber(equity.closePrice, 4)}`;
+    const summary = `Twelve Data 前一交易日 ${equity.tradingDate} 收盤 USD ${marketNumber(equity.closePrice, 4)}`;
     if (mode === "manual") {
       return `${escapeHtml(summary)}；目前保留瀏覽器中的手動值。
         <button type="button" class="link-button backend-apply-close" data-apply-previous-close="${escapeHtml(underlying)}" data-close-price="${escapeHtml(equity.closePrice)}" data-close-date="${escapeHtml(equity.tradingDate)}">套用前收</button>`;
@@ -408,7 +408,7 @@ export function createAnalysisController({
     if (!fields.spot || !fields.source || close === null || !/^\d{4}-\d{2}-\d{2}$/u.test(tradingDate)) return;
     fields.spot.value = String(close);
     if (fields.observed) fields.observed.value = `${tradingDate}T16:00`;
-    fields.source.innerHTML = `${escapeHtml(`Alpha Vantage 前一交易日 ${tradingDate} 收盤 USD ${marketNumber(close, 4)}`)}${persist ? "（已套用並儲存在此瀏覽器）" : "（自動帶入；可手動修改）"}`;
+    fields.source.innerHTML = `${escapeHtml(`Twelve Data 前一交易日 ${tradingDate} 收盤 USD ${marketNumber(close, 4)}`)}${persist ? "（已套用並儲存在此瀏覽器）" : "（自動帶入；可手動修改）"}`;
     if (persist && analysisState.input) {
       saveSpotDraft(
         analysisState.input.rfq.id,
