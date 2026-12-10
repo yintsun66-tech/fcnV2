@@ -2,26 +2,26 @@
 
 這個 repository 是 `fcn-quote-app` 的公開靜態快照，使用 GitHub Pages 提供：
 
-- 交易條件輸入頁；
+- 交易條件輸入頁與表格工具（複製、刪除、整欄套用）；
 - 手動開啟郵件、複製 HTML 詢價表格與 Edge／Zimbra 網頁備援；
-- 美股／日股熱門榜及公開市場資料連結；
+- 手動產生報價圖；
+- 美股／日股熱門榜、今日休市提醒及公開市場資料連結；
 - 手機／桌面響應式介面；
-- 使用說明及版本部署狀態。
+- 使用說明及網站說明。
 
 ## 開啟網站
 
 - [GitHub Pages 靜態版](https://yintsun66-tech.github.io/fcnV2/)
-- [版本與部署狀態](https://yintsun66-tech.github.io/fcnV2/version-status.html)
+- [網站與版本說明](https://yintsun66-tech.github.io/fcnV2/version-status.html)
 - [Cloudflare 正式完整功能版](https://app.yintsun66.com/)
 
-## 版本基準
+## 版本
 
-- 靜態同步來源：`yintsun66-tech/fcn-quote-app`
-- 來源分支：`codex/hsbc-issuer-onboarding`（主專案 `main` 尚未合併此分支）
-- 來源功能 commit：`63f1c89`
-- 正式 Cloudflare Worker 版本：`ec0886b7-9da3-47cb-a17f-85641af23b69`
-- 本次同步：HSBC DRA 靜態詢價、`Strike Date` 郵件格式與 2026-09-21 UD 代號對照
-- 同步日期：2026-09-21（Asia/Taipei）
+- 內容由主專案 `main` 經允許清單同步，只包含公開的網頁檔案。
+- 每次同步的 commit 訊息會寫明來源 commit，例如
+  `chore(static): sync 3 allowlisted files from fcn-quote-app <commit>`；以本 repository 的
+  `git log` 為準。
+- 本文件刻意不記錄版本號，避免每次同步後過時。
 
 ## 重要邊界
 
