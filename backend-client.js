@@ -51,6 +51,7 @@
       <button id="backendChangePassword" type="button" class="secondary backend-mobile-collapsible">修改密碼</button>
       <button id="backendNewRfq" type="button" class="secondary backend-mobile-collapsible">新增詢價</button>
       <button id="backendMyRfqs" type="button" class="secondary">我的詢價 <span id="backendRfqBadge" class="backend-rfq-badge" hidden>0</span></button>
+      <button id="backendTracker" type="button" class="secondary backend-mobile-collapsible">我的商品追蹤</button>
       <button id="backendAdminAccounts" type="button" class="secondary backend-mobile-collapsible" hidden>所有帳號列表</button>
       <button id="backendAdminRegistrations" type="button" class="secondary backend-mobile-collapsible" hidden>使用者申請審核</button>
       <button id="backendAdminRfqControls" type="button" class="secondary backend-mobile-collapsible" hidden>詢價開關</button>
@@ -2125,6 +2126,9 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
     scrollIntoViewAfterSheetClose(".entry-workspace");
   });
   myRfqsButton.addEventListener("click", openRfqHistory);
+  // ADR 0082. The lifecycle tracker is a separate app on this host behind the same login; it keeps
+  // each account's positions apart and returns here through its own link.
+  document.querySelector("#backendTracker").addEventListener("click", () => window.location.assign("/tracker/"));
   document.querySelector("#backendBackToRfqs").addEventListener("click", openRfqHistory);
   document.querySelector("#closeBackendRfqHistory").addEventListener("click", () => rfqHistoryDialog.close());
   document.querySelector(".backend-rfq-tabs").addEventListener("click", event => {
