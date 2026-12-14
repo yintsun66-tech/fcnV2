@@ -41,6 +41,7 @@
   let analysisControllerPromise = null;
   let adminControllerPromise = null;
   let opsControllerPromise = null;
+  let trackingControllerPromise = null;
 
   const shell = document.createElement("section");
   shell.className = "backend-shell";
@@ -154,6 +155,36 @@
         <p id="backendRfqHistoryStatus" class="backend-admin-status" role="status"></p>
         <div id="backendRfqHistoryList" class="backend-rfq-history-list" aria-live="polite"></div>
         <button id="backendRfqLoadMore" type="button" class="secondary backend-rfq-load-more" hidden>載入更多</button>
+      </section>
+    </dialog>
+    <dialog id="backendTracking" class="backend-dialog backend-rfq-history-dialog">
+      <section class="backend-panel">
+        <div class="backend-results-heading">
+          <div><p class="eyebrow">MY PRODUCTS</p><h2>我的商品追蹤</h2></div>
+          <button id="closeBackendTracking" type="button" class="secondary">關閉</button>
+        </div>
+        <p class="backend-archive-note">輸入商品代號，或匯入含「商品代號」欄的 CSV（例如商品一覽匯出檔），就能開始追蹤。提前到期、到期還本或轉換股票的結果由系統統一維護，不需要自己更新。已領配息依發行日起每月一期估算，實際以發行機構通知為準。</p>
+        <form id="backendTrackingAdd" class="backend-account-lookup">
+          <label for="backendTrackingCodes">商品代號</label>
+          <input id="backendTrackingCodes" style="flex:1 1 260px;width:auto" placeholder="例如 PXXX，可一次貼上多個，以空白或逗號分隔" autocomplete="off" autocapitalize="characters">
+          <button type="submit" class="primary">開始追蹤</button>
+          <button id="backendTrackingImport" type="button" class="secondary">匯入 CSV</button>
+          <input id="backendTrackingFile" type="file" accept=".csv,text/csv" hidden>
+        </form>
+        <div class="backend-rfq-tabs" role="tablist" aria-label="商品追蹤檢視" style="grid-template-columns:repeat(2,1fr)">
+          <button type="button" class="secondary" data-tracking-tab="mine" aria-selected="true">我的追蹤</button>
+          <button type="button" class="secondary" data-tracking-tab="maturing" aria-selected="false">未來兩個月到期</button>
+        </div>
+        <div class="backend-registration-actions" style="align-items:center">
+          <select id="backendTrackingFilter" aria-label="依狀態篩選" style="min-height:40px;padding:6px 10px;border:1px solid var(--separator-solid);border-radius:var(--r-control);background:var(--bg-elevated);color:var(--label);font:inherit"></select>
+          <div id="backendTrackingScope" class="backend-results-view" role="group" aria-label="到期清單範圍" hidden><button type="button" data-tracking-scope="mine" aria-pressed="true">我的追蹤</button><button type="button" data-tracking-scope="all" aria-pressed="false">全部商品</button></div>
+          <button id="backendTrackingDownload" type="button" class="secondary">下載清單 CSV</button>
+          <button id="backendTrackingClear" type="button" class="secondary" hidden>清空追蹤</button>
+        </div>
+        <p id="backendTrackingError" class="backend-error" role="alert" style="min-height:0;margin:8px 0 0"></p>
+        <p id="backendTrackingStatus" class="backend-admin-status" role="status" style="min-height:0;margin:4px 0 0"></p>
+        <p id="backendTrackingSummary" class="backend-archive-note" style="margin:8px 0 12px"></p>
+        <div id="backendTrackingList" class="backend-rfq-history-list" aria-live="polite"></div>
       </section>
     </dialog>
     <dialog id="backendOutboundArchive" class="backend-dialog backend-archive-dialog">
@@ -599,7 +630,7 @@
     closeRfqProgress({ updateUrl: !keepUrl });
     [rfqHistoryDialog, adminAccountsDialog, adminRegistrationReviewDialog, adminOutboundDialog,
       adminTimelinesDialog, adminLifecycleDialog, adminRfqControlsDialog, adminBlocklistDialog, adminOpsDialog,
-      issuerPickerDialog].forEach(dialog => {
+      issuerPickerDialog, document.querySelector("#backendTracking")].forEach(dialog => {
       if (dialog?.open) dialog.close();
     });
     document.body.classList.remove("backend-analysis-active");
@@ -2126,9 +2157,24 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
     scrollIntoViewAfterSheetClose(".entry-workspace");
   });
   myRfqsButton.addEventListener("click", openRfqHistory);
-  // ADR 0082. The lifecycle tracker is a separate app on this host behind the same login; it keeps
-  // each account's positions apart and returns here through its own link.
-  document.querySelector("#backendTracker").addEventListener("click", () => window.location.assign("/tracker/"));
+  // ADR 0083 (replaces the ADR 0082 link to /tracker/). 「我的商品追蹤」 is its own lazy module: it
+  // reads the central lifecycle record, so the user keeps only a list of product codes.
+  function openTracking() {
+    if (!trackingControllerPromise) {
+      trackingControllerPromise = import("./backend-tracking.mjs?v=my-products-v1")
+        .then(({ createTrackingController }) => createTrackingController({ request, escapeHtml }))
+        .catch(error => {
+          trackingControllerPromise = null;
+          throw error;
+        });
+    }
+    void trackingControllerPromise
+      .then(controller => controller.openTracking())
+      .catch(error => {
+        statusElement.textContent = error instanceof Error ? error.message : "無法載入商品追蹤。";
+      });
+  }
+  document.querySelector("#backendTracker").addEventListener("click", openTracking);
   document.querySelector("#backendBackToRfqs").addEventListener("click", openRfqHistory);
   document.querySelector("#closeBackendRfqHistory").addEventListener("click", () => rfqHistoryDialog.close());
   document.querySelector(".backend-rfq-tabs").addEventListener("click", event => {
