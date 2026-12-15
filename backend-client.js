@@ -580,7 +580,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=provider-label-v1")
+      adminControllerPromise = import("./backend-admin.mjs?v=et-check-v1")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,

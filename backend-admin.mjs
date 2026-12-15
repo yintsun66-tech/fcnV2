@@ -156,6 +156,56 @@ export function finalValuationKoText(ko) {
   return parts.join("｜");
 }
 
+// ADR 0086: the recorded early-termination date checked against the KO day the closes show.
+const EARLY_TERMINATION_STATUS = Object.freeze({
+  MATCH: "相符",
+  LAG_DIFFERS: "KO 日相符，付款天數不同",
+  MISMATCH: "不符",
+  UNCERTAIN: "太接近 KO 價，無法判斷",
+  NO_KO: "收盤未達 KO 價",
+  UNKNOWN: "無法比對",
+  WAITING: "等待收盤資料",
+  ACCEPTED: "已採用新日期",
+  KEPT: "維持原日期"
+});
+
+const EARLY_TERMINATION_UNKNOWN = Object.freeze({
+  NO_CLOSES: "含日股或無法辨識的代號，抓不到收盤價",
+  SPLIT_SUSPECTED: "期初價與交易日收盤相差超過 15%，可能有股票分割",
+  STEP_DOWN: "KO 價逐期遞減，系統尚未支援",
+  ENTRY: "缺期初價",
+  TERMS: "缺 KO 價或連結標的",
+  CALENDAR: "收盤資料不足",
+  CLOSES_NOT_YET: "收盤資料尚未涵蓋記錄的日期"
+});
+
+export function earlyTerminationStatusLabel(status) {
+  return EARLY_TERMINATION_STATUS[status] || status || "—";
+}
+
+export function earlyTerminationCheckText(item) {
+  if (!item) return "";
+  if (item.status === "UNKNOWN") return `無法比對：${EARLY_TERMINATION_UNKNOWN[item.reason] || "條件不足"}`;
+  const lag = item.paymentLag == null ? "付款天數未知" : `付款為 KO 後第 ${item.paymentLag} 個營業日`;
+  const parts = [];
+  if (item.status === "LAG_DIFFERS") {
+    parts.push(`KO 日 ${item.koDate} 相符`);
+    parts.push(`記錄的日期是 KO 後第 ${item.recordedLag} 個營業日，${item.paymentLag == null ? "這檔商品的付款天數未知" : `規則為第 ${item.paymentLag} 個`}`);
+  } else if (item.status === "MISMATCH") {
+    parts.push(item.koDate
+      ? `收盤 KO 日 ${item.koDate}（${lag}）`
+      : `收盤最早在 ${item.nearKoDate || "—"} 接近 KO 價（差距 0.5% 以內），未確實達到`);
+    parts.push(`記錄的日期對應 KO 日 ${item.recordedKoDate || "—"}`);
+  } else if (item.status === "UNCERTAIN") {
+    parts.push(`記錄的日期對應 KO 日 ${item.recordedKoDate || "—"}，當時收盤距 KO 價不到 0.5%`);
+    if (item.koDate) parts.push(`以收盤精確計算為 ${item.koDate}（${lag}）`);
+  } else if (item.status === "NO_KO") {
+    parts.push(`觀察期間（${item.observationStart || "—"} 起，收盤資料至 ${item.closesThrough || "—"}）收盤都未達 KO 價，請確認 KO 價或結果是否為 K`);
+  }
+  if (item.coupon) parts.push(`當期配息 第 ${item.coupon.period} 期 ${item.coupon.n}/${item.coupon.N}`);
+  return parts.join("｜");
+}
+
 export function finalValuationLegText(leg) {
   const price = value => Number.isFinite(value)
     ? value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })
@@ -226,6 +276,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   let lifecycleLoading = false;
   let lifecycleHealthData = null;
   let lifecycleFinals = null;
+  let lifecycleEarlyChecks = null;
   // 債轉股 reuses this dialog: the same columns, only products recorded as S, plus 轉換標的.
   let lifecycleConvertedMode = false;
 
@@ -252,13 +303,83 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       <p>期初價：完成 ${prices.AVAILABLE || 0}｜待查 ${prices.PENDING || 0}｜暫無資料 ${prices.UNAVAILABLE || 0}</p>
       ${parserErrors ? `<p>解析錯誤：${parserErrors}</p>` : ""}
       <small>收件地址 ${escapeHtml(health.inboundAddress)}｜更新 ${escapeHtml(formatDateTime(health.generatedAt))}</small>
-    </article>${renderManualReviews(health.manualReviews || [])}${renderFinalValuations(lifecycleFinals)}`;
+    </article>${renderManualReviews(health.manualReviews || [])}${renderFinalValuations(lifecycleFinals)}${renderEarlyTerminationChecks(lifecycleEarlyChecks)}`;
     lifecycleHealthData = health;
   }
 
   async function refreshFinalValuations() {
     lifecycleFinals = await request("/admin/lifecycle/final-valuations");
     if (lifecycleHealthData) renderLifecycleHealth(lifecycleHealthData);
+  }
+
+  async function refreshEarlyTerminationChecks() {
+    lifecycleEarlyChecks = await request("/admin/lifecycle/early-termination-checks");
+    if (lifecycleHealthData) renderLifecycleHealth(lifecycleHealthData);
+  }
+
+  function earlyTerminationRow(item) {
+    const code = escapeHtml(item.productCode);
+    return `<tr>
+      <td><strong>${code}</strong><br><small>${escapeHtml(item.issuer || "")}</small></td>
+      <td>${escapeHtml(item.earlyTerminationDate)}</td>
+      <td>${escapeHtml(item.suggestedEarlyTerminationDate || "—")}</td>
+      <td><strong>${escapeHtml(earlyTerminationStatusLabel(item.status))}</strong><br><small>${escapeHtml(earlyTerminationCheckText(item))}</small></td>
+      <td><div class="backend-registration-actions">
+        <input type="text" inputmode="numeric" data-et-date aria-label="${code} 提前到期日" placeholder="提前到期日 2026/11/02" value="${escapeHtml(item.suggestedEarlyTerminationDate || "")}">
+        <button type="button" class="secondary" data-et-product="${code}" data-et-action="ACCEPT">改為此日期</button>
+        <button type="button" class="secondary" data-et-product="${code}" data-et-action="KEEP">維持原日期</button>
+      </div></td>
+    </tr>`;
+  }
+
+  function renderEarlyTerminationChecks(checks) {
+    if (!checks) return "";
+    const counts = checks.counts || {};
+    const review = checks.review || [];
+    const unknown = checks.unknown || [];
+    const summary = ["MATCH", "LAG_DIFFERS", "MISMATCH", "UNCERTAIN", "NO_KO", "UNKNOWN", "WAITING", "ACCEPTED", "KEPT"]
+      .filter(status => counts[status])
+      .map(status => `${earlyTerminationStatusLabel(status)} ${counts[status]}`);
+    if (checks.unchecked) summary.push(`尚未比對 ${checks.unchecked}`);
+    if (!summary.length) return "";
+    const head = "<thead><tr><th>商品</th><th>已記錄提前到期日</th><th>系統推算</th><th>比對結果</th><th>處理</th></tr></thead>";
+    const unknownBlock = unknown.length ? `<details>
+      <summary>無法比對（${unknown.length} 檔）</summary>
+      <div class="backend-accounts-list"><table>${head}<tbody>${unknown.map(earlyTerminationRow).join("")}</tbody></table></div>
+    </details>` : "";
+    return `<details class="backend-lifecycle-reviews" ${review.length ? "open" : ""}>
+      <summary>提前出場日比對（待確認 ${review.length} 檔）</summary>
+      <p><small>系統以每日收盤價推算 KO 日，加上該商品的付款天數得出提前到期日，再和已記錄的日期比對；系統不會自動修改，請依發行機構通知決定。${escapeHtml(summary.join("｜"))}</small></p>
+      ${review.length ? `<div class="backend-accounts-list"><table>${head}<tbody>${review.map(earlyTerminationRow).join("")}</tbody></table></div>` : ""}
+      ${unknownBlock}
+    </details>`;
+  }
+
+  async function resolveEarlyTerminationCheck(button) {
+    const productCode = button.dataset.etProduct;
+    const action = button.dataset.etAction;
+    const date = button.closest("tr")?.querySelector("input[data-et-date]")?.value.trim() || "";
+    if (action === "ACCEPT" && !date) {
+      adminLifecycleError.textContent = `請先填 ${productCode} 的提前到期日。`;
+      return;
+    }
+    const question = action === "ACCEPT"
+      ? `確定把 ${productCode} 的提前到期日改為 ${date}？`
+      : `確定維持 ${productCode} 目前記錄的提前到期日？之後不再列為待確認。`;
+    if (!window.confirm(question)) return;
+    button.disabled = true;
+    adminLifecycleError.textContent = "";
+    try {
+      await request("/admin/lifecycle/early-termination-checks/resolve", {
+        method: "POST",
+        body: JSON.stringify(action === "ACCEPT" ? { productCode, action, earlyTerminationDate: date } : { productCode, action })
+      });
+      await refreshEarlyTerminationChecks();
+      if (action === "ACCEPT") void loadLifecycleProducts(true).catch(error => { adminLifecycleError.textContent = error.message; });
+    } catch (error) {
+      adminLifecycleError.textContent = error.message;
+      button.disabled = false;
+    }
   }
 
   function renderFinalValuations(finals) {
@@ -535,6 +656,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     adminLifecycleHealth.innerHTML = "";
     lifecycleHealthData = null;
     lifecycleFinals = null;
+    lifecycleEarlyChecks = null;
     adminLifecycleHealth.hidden = !support;
     adminLifecycleExport.hidden = !support;
     adminLifecycleImport.hidden = !support;
@@ -558,6 +680,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     // The judgement list is a separate request so a failure there never hides the products.
     if (support) {
       await refreshFinalValuations().catch(error => { adminLifecycleError.textContent = error.message; });
+      await refreshEarlyTerminationChecks().catch(error => { adminLifecycleError.textContent = error.message; });
     }
   }
 
@@ -1373,6 +1496,11 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     const finalButton = event.target.closest("button[data-fv-result]");
     if (finalButton) {
       await resolveFinalValuation(finalButton);
+      return;
+    }
+    const earlyButton = event.target.closest("button[data-et-action]");
+    if (earlyButton) {
+      await resolveEarlyTerminationCheck(earlyButton);
       return;
     }
     const button = event.target.closest("button[data-review-id]");
