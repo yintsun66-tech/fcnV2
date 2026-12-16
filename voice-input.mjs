@@ -8,8 +8,8 @@
 // Speech only ever fills a card, after the user has seen the changes and pressed 套用. Nothing
 // here sends an RFQ.
 import { TERM_LABELS, normalizeUnderlying, setBarrierType, setTarget, validateTrade } from "./trade-model.mjs?v=entry-cards-v1";
-import { VOICE_FIELDS, applyUtterance, changedFields, fieldPhrase, fillVoiceDefaults, learnCorrections, parseFieldUtterance, parseUtterance, selectSegments } from "./voice-parse.mjs?v=entry-cards-v1";
-import { VOICE_GUIDE } from "./voice-corpus.mjs?v=entry-cards-v1";
+import { VOICE_FIELDS, applyUtterance, changedFields, fieldPhrase, fillVoiceDefaults, learnCorrections, parseFieldUtterance, parseUtterance, saidFields, selectSegments } from "./voice-parse.mjs?v=voice-defaults-v1";
+import { VOICE_GUIDE } from "./voice-corpus.mjs?v=voice-defaults-v1";
 import { prepareSpeech } from "./voice-audio.mjs?v=entry-cards-v1";
 
 // 30 s: enough for a whole card said slowly, and Whisper's own window. At 16 kHz mono that is about
@@ -579,11 +579,12 @@ function parseText(prefix = "") {
     trade = applied.trade;
     notes = [...notes, ...applied.notes];
   }
-  // What none of them said takes the house defaults (ADR 0090), once speech has changed something:
-  // words that filled nothing must not turn into a preview of defaults alone.
+  // What none of them said takes the house default, even over a value the card had (ADR 0090,
+  // ADR 0091), once speech has changed something: words that filled nothing must not turn into a
+  // preview of defaults alone.
   if (changedFields(state.before, trade).length) {
-    const koTypeSaid = Boolean(parsed.fields.koType) || [...state.fieldAnswers.values()].some(answer => answer.fields.koType);
-    const defaults = fillVoiceDefaults(state.before, trade, { koTypeSaid });
+    const said = saidFields(parsed, ...state.fieldAnswers.values());
+    const defaults = fillVoiceDefaults(state.before, trade, { said });
     trade = defaults.trade;
     notes = [...notes, ...defaults.notes];
   }

@@ -82,14 +82,14 @@ export const VOICE_GUIDE = Object.freeze({
     { label: "求 Upfront", say: "TSM、AVGO，九個月，執行價七十五，KO 一百零二，EKI 六十，配息十二，求 upfront" },
     { label: "DAC、求執行價", say: "DAC，NVDA，三個月，KO 一百，配息十，求執行價" },
     { label: "全部說清楚", say: "FCN 美元，NVDA、TSLA，六個月，保證一個月，執行價八十，KO 一百 daily memory，EKI 六十五，upfront 九十八，求配息" },
-    { label: "只改一項", say: "執行價改八十五" }
+    { label: "不用預設值", say: "日圓，AAPL，一年，保證三個月，執行價八十，KO 一百零三 period end，upfront 九十九，求配息" }
   ]),
   tips: Object.freeze([
     "標的一律建議念美股代號，比念英文公司名稱準確：同一個代號的字母連著念，不同代號之間稍微停一下，例如「NVDA、TSLA」。字母拆開時，系統會優先組成較熱門的代號，例如「SP、CX」會辨識為 SPCX。",
     "一定要說「求」：求配息、求執行價、求 KO 或求 upfront，就是請發行機構報價的那一格。",
-    "沒說 KO 類型時，單一標的用 Daily，多個標的用 Daily Memory；「EKI 六十五」會同時設定 KI 類型和數值。",
+    "沒說 KO 類型時一律用 Daily Memory；「EKI 六十五」會同時設定 KI 類型和數值。",
     "「手收 2%」或「upfront 2%」會換算成 Upfront 98%；直接說「upfront 九十八」也可以。",
-    "沒說的條件：卡片空白的欄位用預設值 FCN、美元、沒有 KI、保息 1 個月、KO 100、Upfront 98（手收 2%）；卡片已填的值不變。",
+    "沒說的條件一律用預設值：美元、6 個月、保息 1 個月、KO Daily Memory 100、沒有 KI、Upfront 98（手收 2%），卡片上原本的值也會被換掉；要用別的值就一起說出來。只想改一格時，直接在卡片上改比較快。",
     "一次錄音只說一張卡，最多 30 秒；錄完先列出要改的欄位，按「套用」才會改卡片，也不會送出詢價。"
   ])
 });

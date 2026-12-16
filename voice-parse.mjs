@@ -618,7 +618,7 @@ const NUMERIC_FIELDS = ["tenorMonths", "guaranteedPeriodsMonths", "strikePct", "
 // Applies a parse to one card, through the card model's own rules (passed in, so this module stays
 // free of imports): a stated barrier type goes through setBarrierType, "求" through setTarget, and
 // a number said for the current target releases that target. A KO type is set only when said;
-// fillVoiceDefaults picks one when it was not. Returns { trade, notes }.
+// fillVoiceDefaults sets Daily Memory when it was not. Returns { trade, notes }.
 export function applyUtterance(trade, parsed, { setTarget, setBarrierType, normalizeUnderlying, lookup = null, maxUnderlyings = 5 }) {
   let next = { ...trade, underlyings: [...trade.underlyings] };
   const notes = [...(parsed.notes ?? [])];
@@ -651,43 +651,65 @@ export function applyUtterance(trade, parsed, { setTarget, setBarrierType, norma
   return { trade: next, notes };
 }
 
-// ----- what was not said (ADR 0090) -----
+// ----- what was not said (ADR 0090, amended by ADR 0091) -----
 
-// The house terms a card takes when the speaker leaves them out: 手收 2% (Upfront 98), USD, FCN,
-// no KI, one guaranteed month, KO 100.
+// The house terms for whatever the speaker leaves out: 手收 2% (Upfront 98), USD, six months, one
+// guaranteed month, KO Daily Memory at 100, and no KI. An unsaid term takes its default even when
+// the card held another value: one recording describes one whole card (ADR 0091).
 export const VOICE_DEFAULTS = Object.freeze({
-  product: "FCN",
   currency: "USD",
-  barrierType: "NONE",
+  tenorMonths: "6",
   guaranteedPeriodsMonths: "1",
+  koType: "Daily Memory",
   koBarrierPct: "100",
-  upfrontOrNotePricePct: "98"
+  upfrontOrNotePricePct: "98",
+  barrierType: "NONE"
 });
-const DEFAULT_SAY = Object.freeze({ guaranteedPeriodsMonths: "保息 1 個月", koBarrierPct: "KO 100", upfrontOrNotePricePct: "Upfront 98" });
-const DEFAULT_KO_TYPES = new Set(["", "Daily", "Daily Memory"]);
+const DEFAULT_SAY = Object.freeze({
+  currency: "美元",
+  tenorMonths: "6 個月",
+  guaranteedPeriodsMonths: "保息 1 個月",
+  koType: "KO Daily Memory",
+  koBarrierPct: "KO 100",
+  upfrontOrNotePricePct: "Upfront 98",
+  barrierType: "沒有 KI"
+});
 
-// The KO type when none was said: Daily for one underlying, Daily Memory for several.
-export const defaultKoType = underlyings => (underlyings?.length === 1 ? "Daily" : "Daily Memory");
+// The fields one or more parses named, a 求 target included: what the defaults leave alone.
+export function saidFields(...parses) {
+  const said = new Set();
+  for (const parsed of parses) {
+    for (const [field, value] of Object.entries(parsed?.fields ?? {})) {
+      if (value !== undefined) said.add(field);
+    }
+    if (parsed?.target) said.add(parsed.target);
+  }
+  return said;
+}
 
-// Fills what speech left blank, after every parse of one dialog has been applied to `before`. A
-// default fills only a blank field and never the target, so a value already on the card stays.
-// Unless a KO type was said, it follows the underlyings: when KO was said or filled, and when the
-// underlyings changed while the card had a default type (a chosen Period End stays). Returns
-// { trade, notes }.
-export function fillVoiceDefaults(before, after, { koTypeSaid = false } = {}) {
+// Sets every default term nobody said, after all the parses of one dialog have been applied to
+// `before`. The target is never filled, and the KI type stays while KI was said or is the target.
+// A blank product becomes FCN. The note lists only the terms the defaults actually changed.
+// Returns { trade, notes }.
+export function fillVoiceDefaults(before, after, { said = new Set() } = {}) {
   const next = { ...after, underlyings: [...after.underlyings] };
-  const filled = [];
+  const changed = [];
+  if (!String(next.product ?? "").trim()) next.product = "FCN";
   for (const [field, value] of Object.entries(VOICE_DEFAULTS)) {
-    if (field === next.target || String(next[field] ?? "").trim()) continue;
+    if (said.has(field) || field === next.target) continue;
+    if (field === "barrierType") {
+      if (said.has("kiBarrierPct") || next.target === "kiBarrierPct") continue;
+      if (next.barrierType === "NONE" && !String(next.kiBarrierPct ?? "").trim()) continue;
+      next.barrierType = "NONE";
+      next.kiBarrierPct = "";
+      changed.push(DEFAULT_SAY[field]);
+      continue;
+    }
+    if (String(next[field] ?? "") === value) continue;
     next[field] = value;
-    if (DEFAULT_SAY[field]) filled.push(DEFAULT_SAY[field]);
+    changed.push(DEFAULT_SAY[field]);
   }
-  if (!koTypeSaid) {
-    const koTouched = next.koBarrierPct !== before.koBarrierPct || (next.target === "koBarrierPct" && before.target !== "koBarrierPct");
-    const underlyingsChanged = JSON.stringify(next.underlyings) !== JSON.stringify(before.underlyings);
-    if (koTouched || (underlyingsChanged && DEFAULT_KO_TYPES.has(next.koType ?? ""))) next.koType = defaultKoType(next.underlyings);
-  }
-  const notes = filled.length ? [`沒有說的條件用預設值：${filled.join("、")}。`] : [];
+  const notes = changed.length ? [`沒有說的條件用預設值：${changed.join("、")}。`] : [];
   return { trade: next, notes };
 }
 

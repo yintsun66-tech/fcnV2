@@ -317,7 +317,7 @@ export function setupEntryCards(api) {
   async function openVoice(index) {
     let voice;
     try {
-      voice = await import("./voice-input.mjs?v=entry-cards-v1");
+      voice = await import("./voice-input.mjs?v=voice-defaults-v1");
     } catch {
       api.setStatus("無法載入語音功能，請重新整理頁面後再試。");
       return;

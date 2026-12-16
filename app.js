@@ -613,7 +613,7 @@ import { defaultTradeDate, isWeekend, parseTradeDate, tradeDateNotice, weekdayLa
   }
 
   function loadCardView() {
-    cardViewPromise ??= import("./entry-cards.mjs?v=entry-cards-v1").then(module => {
+    cardViewPromise ??= import("./entry-cards.mjs?v=voice-defaults-v1").then(module => {
       cardView = module.setupEntryCards({
         container: document.querySelector("#entryCards"),
         tableBody, rowField, rowValue, syncRowUi, syncUnderlyingEditor, renumberRows, saveDraft, flushRowChanges,
