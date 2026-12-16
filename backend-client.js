@@ -531,17 +531,20 @@
 
   let valuationTransferPending = false;
   document.addEventListener("click", event => {
-    const button = event.target.closest("[data-valuation-quote]");
+    const button = event.target.closest("[data-valuation-quote], [data-valuation-panel]");
     if (!button || state.user?.role !== "ADMIN" || valuationTransferPending) return;
     event.preventDefault();
     const origin = "https://valuation.yintsun66.com";
     const nonce = crypto.randomUUID();
     const rfqId = state.rfqId;
     const userId = state.user.id;
+    // ADR 0092: the whole-RFQ issuer panel uses the same bounded handshake under its own names.
+    const panel = button.dataset.valuationPanel !== undefined;
+    const kind = panel ? "PANEL" : "IMPORT";
     const tradeCode = button.dataset.valuationTrade;
     const quoteId = button.dataset.valuationQuote;
     // Retain opener only for this bounded, origin/source/nonce checked handshake.
-    const popup = window.open(`${origin}/valuation.html#rfq-import=${nonce}`, "_blank");
+    const popup = window.open(`${origin}/valuation.html#${panel ? "rfq-panel" : "rfq-import"}=${nonce}`, "_blank");
     if (!popup) { alert("請允許彈出視窗，或先登入評價站後重試。"); return; }
     valuationTransferPending = true;
     button.disabled = true;
@@ -564,14 +567,16 @@
     const receive = async event => {
       if (!active || event.origin !== origin || event.source !== popup || event.data?.nonce !== nonce) return;
       if (state.user?.id !== userId || state.user?.role !== "ADMIN") { cleanup("登入身分已改變，已停止傳送。"); return; }
-      if (event.data?.type === "RFQ_IMPORT_ACK" && payload) { cleanup(); return; }
-      if (event.data?.type === "RFQ_IMPORT_REJECTED") { cleanup("評價站拒絕此報價條件，請檢查商品與數值。"); return; }
-      if (event.data?.type !== "RFQ_IMPORT_READY" || loading) return;
+      if (event.data?.type === `RFQ_${kind}_ACK` && payload) { cleanup(); return; }
+      if (event.data?.type === `RFQ_${kind}_REJECTED`) { cleanup(panel ? "評價站拒絕這張詢價的報價資料。" : "評價站拒絕此報價條件，請檢查商品與數值。"); return; }
+      if (event.data?.type !== `RFQ_${kind}_READY` || loading) return;
       loading = true;
       try {
-        if (!payload) payload = (await request(`/rfqs/${encodeURIComponent(rfqId)}/trades/${encodeURIComponent(tradeCode)}/quotes/${encodeURIComponent(quoteId)}/valuation-input`)).valuationInput;
+        if (!payload) payload = panel
+          ? (await request(`/rfqs/${encodeURIComponent(rfqId)}/valuation-panel`)).valuationPanel
+          : (await request(`/rfqs/${encodeURIComponent(rfqId)}/trades/${encodeURIComponent(tradeCode)}/quotes/${encodeURIComponent(quoteId)}/valuation-input`)).valuationInput;
         if (active && state.user?.id === userId && state.user?.role === "ADMIN") {
-          popup.postMessage({ type: "RFQ_IMPORT_DATA", nonce, payload }, origin);
+          popup.postMessage({ type: `RFQ_${kind}_DATA`, nonce, payload }, origin);
           button.textContent = "正在帶入評價…";
         }
       } catch (error) { cleanup(error instanceof Error ? error.message : "報價條件載入失敗。"); }
@@ -1737,7 +1742,11 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
       updateProvisionalBanner();
       return;
     }
-    document.querySelector("#backendRankings").innerHTML = banner + payload.trades.map(trade => {
+    const panelAction = !provisional && state.hasRankings && state.user?.role === "ADMIN"
+      && payload.trades.some(trade => trade.product === "FCN" && trade.currency === "USD")
+      ? '<p class="valuation-panel-action"><button type="button" class="secondary" data-valuation-panel="1">整張帶入評價研究（全部有效報價）</button></p>'
+      : "";
+    document.querySelector("#backendRankings").innerHTML = banner + panelAction + payload.trades.map(trade => {
       const alternates = Array.isArray(trade.alternateQuotes) ? trade.alternateQuotes : [];
       const previousSelection = state.customFifthSelections[trade.tradeCode];
       const selectedAlternate = alternates.find(item => item.quoteId === previousSelection) || alternates[0] || null;
