@@ -15,6 +15,8 @@ import {
   buildZimbraComposeUrl,
 } from "./mail-compose.mjs?v=zimbra-compose-v1";
 import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
+// ADR 0090: the trade-date rules shared with the entry cards (issuers do not price a weekend date).
+import { defaultTradeDate, isWeekend, parseTradeDate, tradeDateNotice, weekdayLabel } from "./trade-model.mjs?v=entry-cards-v1";
 
 (() => {
   "use strict";
@@ -173,6 +175,9 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
   let activeTradeIndex = 0;
   let tradeScrollFrame = 0;
   let staticIdentity = null;
+  // ADR 0090: the entry cards, loaded the first time the card view shows (entry-cards.mjs).
+  let cardView = null;
+  let cardViewPromise = null;
 
   const issuerProfiles = {
     BNP: { name: "BNP PARIBAS", shortName: "BNP", theme: "bnp" },
@@ -475,7 +480,7 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
       <td class="row-number"><span class="row-number-text"></span><button type="button" class="row-copy" data-copy-row>複製</button><button type="button" class="row-copy row-delete" data-delete-row>刪除</button></td>
       <td>${select("product", ["FCN", "DAC"], "FCN")}</td>
       <td>${select("currency", ["USD", "JPY", "EUR", "HKD", "CNH", "CAD", "GBP", "AUD", "ZAR"], "USD")}</td>
-      <td>${input("tradeDate", `value="${formatDate()}" placeholder="DD-MMM-YY" required`)}</td>
+      <td>${input("tradeDate", `value="${defaultTradeDate()}" placeholder="DD-MMM-YY" required`)}</td>
       <td>${input("tenor", 'type="number" min="1" max="24" value="12" required')}</td>
       <td class="quote-field group-underlying" data-field="underlyings">${underlyingEditor()}</td>
       <td>${targetSelect()}</td>
@@ -516,6 +521,7 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
     });
     document.querySelector("#quoteCount").textContent = tableBody.rows.length;
     renderTradeShortcuts();
+    if (cardsShowing()) cardView.scheduleRefresh();
   }
 
   function renderTradeShortcuts() {
@@ -540,6 +546,7 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
     if (!rows.length) return;
     activeTradeIndex = Math.min(Math.max(Number(index) || 0, 0), rows.length - 1);
     rows.forEach((row, rowIndex) => row.classList.toggle("active-trade", rowIndex === activeTradeIndex));
+    if (cardsShowing()) cardView.markActive(activeTradeIndex);
 
     const buttons = tradeShortcuts ? [...tradeShortcuts.querySelectorAll(".trade-shortcut")] : [];
     buttons.forEach((button, buttonIndex) => {
@@ -566,12 +573,16 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
   function syncActiveTradeFromViewport() {
     tradeScrollFrame = 0;
     if (!window.matchMedia("(max-width: 760px)").matches || !tradeNavigator) return;
-    const rows = [...tableBody.rows];
+    const rows = cardsShowing() ? cardView.elements() : [...tableBody.rows];
     if (!rows.length) return;
     const anchor = tradeNavigator.getBoundingClientRect().bottom + 16;
+    // At the bottom of the page the last trades can never scroll up to the anchor, so the last
+    // one on screen is the one in view; otherwise a tap on the final trade snapped back.
+    const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
     let visibleIndex = 0;
     rows.forEach((row, index) => {
-      if (row.getBoundingClientRect().top <= anchor) visibleIndex = index;
+      const top = row.getBoundingClientRect().top;
+      if (top <= anchor || (atEnd && top < window.innerHeight)) visibleIndex = index;
     });
     setActiveTrade(visibleIndex);
   }
@@ -579,6 +590,59 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
   function scheduleTradeViewportSync() {
     if (tradeScrollFrame) return;
     tradeScrollFrame = window.requestAnimationFrame(syncActiveTradeFromViewport);
+  }
+
+  // ADR 0090: the trades can be entered in the table or on cards. The choice is html[data-entry-view],
+  // set before first paint by the inline script in index.html (cards by default on a phone) and
+  // remembered once the user picks one. The table rows stay the data either way; the cards module
+  // reads and writes them (entry-cards.mjs) and is loaded only when the cards show.
+  const ENTRY_VIEW_KEY = "fcn-quote-app.entry-view.v1";
+  const cardsShowing = () => cardView !== null && document.documentElement.dataset.entryView === "cards";
+  const tradeElement = index => (cardsShowing() ? cardView.element(index) : tableBody.rows[index]);
+
+  function revealTrade(index) {
+    if (cardsShowing()) cardView.refresh();
+    tradeElement(index)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function syncEntryViewSwitch() {
+    const view = document.documentElement.dataset.entryView === "cards" ? "cards" : "table";
+    document.querySelectorAll("[data-view-mode]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.viewMode === view));
+    });
+  }
+
+  function loadCardView() {
+    cardViewPromise ??= import("./entry-cards.mjs?v=entry-cards-v1").then(module => {
+      cardView = module.setupEntryCards({
+        container: document.querySelector("#entryCards"),
+        tableBody, rowField, rowValue, syncRowUi, syncUnderlyingEditor, renumberRows, saveDraft, flushRowChanges,
+        ensureBbgLookup, bbgLookup, setStatus, setActiveTrade,
+        isActive: () => document.documentElement.dataset.entryView === "cards",
+        // Voice needs a session, so only the signed-in dynamic site offers it (backend-client.js).
+        voiceAvailable: () => !isStaticSite && document.documentElement.dataset.voiceInput === "on",
+      });
+      cardView.markActive(activeTradeIndex);
+      return cardView;
+    }).catch(() => {
+      cardViewPromise = null;
+      document.documentElement.dataset.entryView = "table";
+      syncEntryViewSwitch();
+      setStatus("無法載入卡片介面，已改用表格。");
+      return null;
+    });
+    return cardViewPromise;
+  }
+
+  async function setEntryView(view, remember) {
+    if (view === "cards" && !(await loadCardView())) return;
+    document.documentElement.dataset.entryView = view;
+    if (remember) {
+      try { window.localStorage.setItem(ENTRY_VIEW_KEY, view); } catch { /* holds for this page view */ }
+    }
+    syncEntryViewSwitch();
+    if (view === "cards") cardView.refresh();
+    scheduleTradeViewportSync();
   }
 
   function rowValue(row, name) { return row.querySelector(`[name="${name}"]`).value.trim(); }
@@ -821,6 +885,9 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
     });
     root.querySelectorAll(".invalid").forEach(el => el.classList.remove("invalid"));
     root.querySelectorAll(".validation-reveal").forEach(el => el.classList.remove("validation-reveal"));
+    if (!cardsShowing()) return;
+    if (root === tableBody) cardView.scheduleRefresh();
+    else cardView.clearRowErrors(root);
   }
 
   function showFieldError(row, names, message, focus = true) {
@@ -845,14 +912,19 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
       }
       hint.textContent = fullMessage;
     });
+    if (cardsShowing()) cardView.refresh();
     if (focus) {
       // A modal makes the trade inputs inert. Close only the static issuer picker here;
       // the backend caller closes its progress dialog before displaying server errors.
       if (emailIssuerDialog.open) emailIssuerDialog.close();
       setActiveTrade(sequence - 1);
-      const field = rowField(row, uniqueNames[0]);
-      field?.focus({ preventScroll: true });
-      field?.closest("td").scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      if (cardsShowing()) {
+        cardView.focusField(sequence - 1, uniqueNames[0]);
+      } else {
+        const field = rowField(row, uniqueNames[0]);
+        field?.focus({ preventScroll: true });
+        field?.closest("td").scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      }
     }
     return fullMessage;
   }
@@ -874,6 +946,12 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
 
     if (!/^\d{2}-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2}$/.test(get("tradeDate"))) {
       markInvalid(row, "tradeDate", "Trade Date 格式須為 DD-MMM-YY，例如 15-Jul-26。");
+    }
+    // ADR 0090: issuers do not price a weekend strike date; the Worker refuses one too.
+    const tradeDate = parseTradeDate(get("tradeDate"));
+    if (!tradeDate) markInvalid(row, "tradeDate", "報價日期不存在。");
+    if (isWeekend(tradeDate)) {
+      markInvalid(row, "tradeDate", `報價日期 ${get("tradeDate")} 是${weekdayLabel(tradeDate)}，發行機構不以週末報價；請改為營業日，例如 ${defaultTradeDate(tradeDate)}。`);
     }
     if (!Number.isInteger(number("tenor")) || number("tenor") < 1 || number("tenor") > 24) {
       markInvalid(row, "tenor", "Tenor 必須為 1 至 24 的整數。");
@@ -1234,8 +1312,11 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
   // Synchronous bridge: the static and authenticated send flows use the same field UI.
   // No backend module is loaded by the static website.
   document.addEventListener("fcn:validate-trades", event => {
-    try { validatedMailRows(); }
-    catch (error) { event.detail.error = error.message; setStatus(error.message); }
+    try {
+      const rows = validatedMailRows();
+      // ADR 0090: a reminder for the issuer picker when the trades are not dated today.
+      event.detail.dateNotice = tradeDateNotice(rows.map(row => rowValue(row, "tradeDate")));
+    } catch (error) { event.detail.error = error.message; setStatus(error.message); }
   });
 
   // Re-quote: the authenticated flow hands over a finished RFQ's trades and this rebuilds the form
@@ -1384,7 +1465,10 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
     setStatus();
     if (!requireStaticIdentity()) return;
     try {
-      validatedMailRows();
+      const rows = validatedMailRows();
+      const dateNote = document.querySelector("#emailIssuerDateNote");
+      const notice = tradeDateNotice(rows.map(row => rowValue(row, "tradeDate")));
+      if (dateNote) { dateNote.textContent = notice ?? ""; dateNote.hidden = !notice; }
       emailIssuerDialog.showModal();
     } catch (error) { setStatus(error.message); }
   }
@@ -1421,7 +1505,7 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
     createRow(true);
     setActiveTrade(tableBody.rows.length - 1);
     saveDraft(); setStatus("已複製第 1 筆交易作為新交易預設值。", true);
-    tableBody.lastElementChild.scrollIntoView({ behavior: "smooth", block: "start" });
+    revealTrade(tableBody.rows.length - 1);
   });
   document.querySelector("#removeRow").addEventListener("click", () => {
     if (tableBody.rows.length <= 1) return setStatus("至少需保留 1 筆詢價交易。");
@@ -1533,7 +1617,7 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
       setActiveTrade(tableBody.rows.length - 1);
       saveDraft();
       setStatus(`已複製第 ${sourceNumber} 筆交易，新增為第 ${tableBody.rows.length} 筆。`, true);
-      tableBody.lastElementChild.scrollIntoView({ behavior: "smooth", block: "start" });
+      revealTrade(tableBody.rows.length - 1);
       return;
     }
     const deleteButton = event.target.closest("[data-delete-row]");
@@ -1600,10 +1684,10 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
     const button = event.target.closest(".trade-shortcut");
     if (!button) return;
     const targetIndex = Number(button.dataset.tradeIndex);
-    const targetRow = tableBody.rows[targetIndex];
-    if (!targetRow) return;
+    const target = tradeElement(targetIndex);
+    if (!target) return;
     setActiveTrade(targetIndex);
-    targetRow.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   window.addEventListener("scroll", scheduleTradeViewportSync, { passive: true });
   window.addEventListener("resize", scheduleTradeViewportSync, { passive: true });
@@ -1722,7 +1806,7 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
   // the whole table.
   const CUSTOM_FILL = "__custom__";
   const COLUMN_FILL_PRESETS = {
-    tradeDate: () => [[formatDate(), `今天 ${formatDate()}`]],
+    tradeDate: () => [[defaultTradeDate(), `下一個營業日 ${defaultTradeDate()}`]],
     tenor: () => [3, 6, 9, 12, 18, 24].map(value => [String(value), `${value} 個月`]),
     strike: () => [60, 65, 70, 75, 80, 85, 90, 95, 100].map(value => [String(value), `${value}%`]),
     koBarrier: () => [100, 102, 103, 105].map(value => [String(value), `${value}%`]),
@@ -1873,6 +1957,20 @@ import { loadHtml2Canvas } from "./html2canvas-loader.mjs?v=render-fix-v1";
 
   if (!restoreDraft()) createRow();
   setupColumnFill();
+  document.querySelectorAll("[data-view-mode]").forEach(button => {
+    button.addEventListener("click", () => {
+      const view = button.dataset.viewMode === "cards" ? "cards" : "table";
+      if (button.getAttribute("aria-pressed") === "true" && (view === "table" || cardsShowing())) return;
+      void setEntryView(view, true).then(() => {
+        if (document.documentElement.dataset.entryView !== view) return;
+        setStatus(view === "cards"
+          ? (isStaticSite ? "已切換為卡片模式。" : "已切換為卡片模式；登入後可按卡片上的「語音」用說的填。")
+          : (isStaticSite ? "已切換為表格模式。" : "已切換為表格模式；語音輸入只在卡片模式提供。"), true);
+      });
+    });
+  });
+  syncEntryViewSwitch();
+  if (document.documentElement.dataset.entryView === "cards") void setEntryView("cards", false);
   renderBackupSites();
   setupStaticIdentity();
   scheduleTradeViewportSync();

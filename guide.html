@@ -7,11 +7,11 @@
     <link rel="icon" href="./icon.svg?v=icon-v1" type="image/svg+xml" />
     <link rel="icon" href="./icon-32.png?v=icon-v1" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=icon-v1" />
-    <link rel="stylesheet" href="./styles.css?v=saved-rfqs-v1" />
+    <link rel="stylesheet" href="./styles.css?v=entry-cards-v1" />
     <link
       id="darkSheet"
       rel="stylesheet"
-      href="./styles-dark.css?v=saved-rfqs-v1"
+      href="./styles-dark.css?v=entry-cards-v1"
       media="(prefers-color-scheme: dark)"
     />
     <script>
@@ -57,7 +57,7 @@
       <section class="guide-section">
         <h2>快速操作：靜態版</h2>
         <ol>
-          <li>在表格第一列輸入一筆交易條件。</li>
+          <li>在第一筆交易輸入條件。「交易條件」標題旁可切換<strong>卡片</strong>或<strong>表格</strong>（見下方「卡片與表格」）。</li>
           <li>需要多筆詢價時點選「新增一筆交易」，最多 20 筆；新列會複製第 1 筆，可再個別修改。</li>
           <li>點選「發送詢價條件」進行驗證，再選擇詢價對象。</li>
           <li>系統依詢價對象建立對應主旨與欄位順序的 HTML 表格並先複製到剪貼簿。手機或已設定郵件程式的電腦可選「使用裝置預設郵件程式」；已在同一瀏覽器登入 Zimbra 者，可貼上一次 Zimbra 網址後選「開啟 Zimbra 新郵件」。</li>
@@ -66,6 +66,8 @@
           <li>點選「產出報價圖」，選擇發行機構後即可下載 PNG 報價卡；發行機構只會顯示在圖片，不會寫入詢價郵件。</li>
         </ol>
         <ul>
+          <li><strong>卡片與表格</strong>（兩種模式相同）：每筆交易可用一張卡片填寫（版面與報價圖相同），也可用表格一列填寫，兩者是同一份資料，隨時可切換，選擇記在本瀏覽器；手機第一次開啟預設為卡片。卡片上在價格欄按「求」指定求值欄位，連結標的輸入代號後按 Enter 加入；卡片右上角可上下移動、複製（加到最後一筆）或刪除。</li>
+          <li><strong>報價日期</strong>預設為今天，週六、週日則為下一個營業日；發行機構不以週末報價，填週末日期會被擋下並提示可用的營業日。送出前若報價日期不是今天，選擇詢價對象的視窗上方會以紅字提醒。</li>
           <li><strong>表格工具</strong>（兩種模式相同）：每筆交易編號旁有「複製」與「刪除」，複製會把該筆加到最後一筆。欄位標題上的「整欄套用」可一次設定所有交易的同一欄；求值欄位與 Barrier Type 為 NONE 時的 KI Barrier 不會被填入。套用後畫面下方會出現「復原」，可一次還原整張表格。</li>
           <li>頁首的<strong>備援網址</strong>列出其他可用的網站；主站暫時無法使用時可改用。</li>
         </ul>
@@ -75,7 +77,7 @@
         <h2>快速操作：自動比價版</h2>
         <ol>
           <li>以五碼行編登入。首次使用請先申請帳號（填分行名稱、五碼行編、密碼），待管理者核准。忘記密碼時，在登入畫面按「忘記密碼」並輸入行編，密碼會重置為 12 個 0；請在 30 分鐘內登入並立即設定新密碼。全站每天可重置的次數有上限，用完後請聯絡管理者。</li>
-          <li>輸入交易條件，方式與靜態版相同。</li>
+          <li>輸入交易條件，方式與靜態版相同。卡片模式另有<strong>「語音」</strong>：按卡片右上角的「語音」說出條件（例如「NVDA、TSLA，六個月，執行價八十，KO 一百，求配息」），畫面會先列出將套用的變更，按「套用」才會填入卡片，不會自動送出。語音由本系統的 Cloudflare 帳號辨識（也可改用瀏覽器內建辨識），錄音與辨識文字都不保存；你在文字框改正的念法會記在自己帳號的「我的用語」，可隨時刪除。表格模式沒有語音。</li>
           <li>勾選要詢價的發行機構。畫面會顯示<strong>選取家數</strong>與<strong>實際寄出封數</strong>；BNP、MS、JPM、巴克萊共用同一種郵件格式，會合併為一封信寄出。常用 1～3 家可按「儲存目前組合」，之後按「套用我的快速組合」一次勾選。</li>
           <li>送出後系統一次完成建立、驗證與寄送，直接進入詢價流程。</li>
           <li>回覆期間可看到<strong>暫定排名</strong>，數值仍會變動，不會建立正式排名，也不能產報價圖。等待畫面同時會回顯每筆交易送出的商品條件，<strong>Upfront / NotePrice 置於最前</strong>，不需離開畫面就能核對。</li>
@@ -85,7 +87,7 @@
         <ul>
           <li><strong>比價結果有兩種檢視。</strong>「卡片」為每筆交易一張，提供報價圖、市場與風險分析及第五名自選；「表格」為每筆交易一列，<strong>第 1～4 名的發行機構與報價緊接在交易代碼之後、置於最左側</strong>，其後才是與輸入表格相同順序的商品條件，適合多筆交易橫向比較。切換方式記在本瀏覽器。求值的那一欄刻意留白，兩種檢視都顯示為「詢價中」，代表那是本次請發行機構報價的欄位，不是漏填。</li>
           <li><strong>只有勾選的機構會進入比價。</strong>由於部分機構共用同一封信，未勾選者仍可能回信，這類回覆會保留供稽核，但不會進入暫定排名、正式排名、自選第五名或報價圖。<strong>想比價的機構務必勾選。</strong></li>
-          <li><strong>「再詢一次」</strong>出現在「我的詢價」中已結束的詢價卡片上。按下後會把該筆詢價的原始條件重新填回輸入表格，並勾選當初選擇的發行機構；<strong>Trade Date 會改成今天</strong>，當初求值的那一欄仍然留白，所以是用相同條件重新詢一次價，而不是把上次的報價填進去。系統<strong>不會自動送出</strong>，請確認條件後自行按「發送詢價條件」。載入會覆蓋目前表格的內容，畫面下方會出現「復原」可還原。</li>
+          <li><strong>「再詢一次」</strong>出現在「我的詢價」中已結束的詢價卡片上。按下後會把該筆詢價的原始條件重新填回輸入表格，並勾選當初選擇的發行機構；<strong>Trade Date 會改成今天</strong>（週末則為下一個營業日），當初求值的那一欄仍然留白，所以是用相同條件重新詢一次價，而不是把上次的報價填進去。系統<strong>不會自動送出</strong>，請確認條件後自行按「發送詢價條件」。載入會覆蓋目前表格的內容，畫面下方會出現「復原」可還原。</li>
           <li><strong>儲存詢價</strong>：「我的詢價」中已完成的詢價可按「儲存」並命名（最多 40 字），之後在「已儲存」分頁按「再詢一次」即可用相同條件重新填表；每人最多保留 50 筆，可「改名」或移除，移除不影響原本的詢價與結果。</li>
           <li>「我的詢價」卡片上的「刪除」只是不再顯示於自己的清單，詢價紀錄仍會保留。</li>
           <li><strong>晚到的報價</strong>不會改動已成立的排名；需要納入時可建立新的排名版本，舊版本永久保留。</li>
@@ -98,6 +100,7 @@
       <section class="guide-section">
         <h2>手機與平板</h2>
         <ul>
+          <li>手機第一次開啟時，交易條件預設以<strong>卡片</strong>呈現；可隨時切回表格。</li>
           <li>畫面上方會出現「交易導覽列」，可直接跳到第 N 筆交易。</li>
           <li>固定值欄位（Observation Frequency、OTC、Effective Date Offset、Trade Date）會自動隱藏以縮短畫面，<strong>但送出的內容完全不變</strong>。</li>
         </ul>
@@ -123,7 +126,7 @@
             <tr><td>Observation Frequency (m)</td><td>固定為 1。</td></tr>
             <tr><td>OTC</td><td>固定為 Note。</td></tr>
             <tr><td>Effective Date Offset</td><td>固定為 7 個 Calendar Days。</td></tr>
-            <tr><td>Trade Date</td><td>預設為今天，可調整；格式為 DD-MMM-YY，例如 15-Jul-26。</td></tr>
+            <tr><td>Trade Date</td><td>預設為今天，週六、週日則為下一個營業日；可調整，但不得為週末。格式為 DD-MMM-YY，例如 15-Jul-26。</td></tr>
             <tr><td>詢價對象（寄信時選擇）</td><td>可選 BNP MS JPM 巴克萊、Nomura、UBS、DBS、SG、CITI、GS、CA、HSBC。每個對象會使用其模板的欄位順序與產品代碼。</td></tr>
             <tr><td>發行機構（產圖時選擇）</td><td>可選 BNP、BARCLAYS、MS（OBU 不得承做）、JPM、Nomura、UBS、DBS、SG、CITI、GS、CA、HSBC；僅影響報價圖的品牌、配色與發行機構標示。</td></tr>
           </tbody>
@@ -135,7 +138,7 @@
         <ul>
           <li>Barrier Type 為 EKI 或 AKI 時，可從 Strike、KO Barrier、Coupon、Upfront / NotePrice、KI Barrier 選擇一個求值欄位。</li>
           <li>Barrier Type 為 NONE 時，KI Barrier 會隱藏且不可選；可從 Strike、KO Barrier、Coupon、Upfront / NotePrice 選擇一個求值欄位。</li>
-          <li>選定後，求值欄位會自動留白並顯示「詢價中」；其他價格條件必須完整填寫。</li>
+          <li>選定後，求值欄位會自動留白並顯示「詢價中」（卡片上顯示「待報價」）；其他價格條件必須完整填寫。卡片模式在價格欄按「求」即可選定。</li>
         </ul>
       </section>
     </main>

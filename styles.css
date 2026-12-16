@@ -180,6 +180,8 @@ dialog button.primary { background:var(--accent); color:#fff; }
   .trade-shortcut:focus-visible { outline:3px solid #79daca; outline-offset:2px; }
   .trade-navigator p{ margin:1px 2px 0; color:#4b6e76; font-size:var(--text-caption); line-height:1.35; }
   #quoteTable tr { scroll-margin-top:132px; transition:border-color .18s ease,box-shadow .18s ease; }
+  .rfq-card { scroll-margin-top:132px; }
+  .rfq-card [data-slot] { scroll-margin-block:150px; }
   #quoteTable tr.active-trade { border-color:#61bfb1; box-shadow:0 7px 18px #08796824; }
   #quoteTable .quote-field[data-field="observationFrequency"],
   #quoteTable .quote-field[data-field="otc"],
@@ -759,3 +761,156 @@ html { scroll-padding-top: calc(var(--sp-8) + env(safe-area-inset-top, 0px)); }
 .backup-sites a { margin-right:12px; color:#fff; font-weight:600; text-decoration:underline; text-underline-offset:2px; }
 .backend-backup-sites { margin:14px 0 0; color:var(--label-2); font-size:var(--text-footnote); }
 .backend-backup-sites a { margin-right:12px; color:var(--accent-strong); font-weight:600; }
+
+/* Entry cards (ADR 0090, entry-cards.mjs): each trade filled in on the quote-image card layout, as on the
+   card-based quote site. The table stays the data; html[data-entry-view] picks which one shows. This is
+   interactive UI, so every font size is a --text-* token; only the PNG render surfaces keep px. */
+html[data-entry-view="cards"] .entry-workspace .table-card, html[data-entry-view="cards"] .field-group-legend { display:none; }
+html:not([data-entry-view="cards"]) #entryCards { display:none; }
+.entry-view-switch { flex:none; }
+.rfq-card.active-trade { box-shadow:0 0 0 2px var(--accent), var(--shadow-2); }
+.rfq-cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap:var(--sp-5); margin-top:var(--sp-4); }
+.rfq-card { overflow:hidden; border:1px solid #b8d3da; border-radius:22px; background:var(--bg-elevated); box-shadow:var(--shadow-2); }
+.rfq-card-hero { padding:var(--sp-5) var(--sp-6); color:#fff; background:linear-gradient(130deg, #0b6b7a, #0a4f70); }
+.rfq-card-top { display:flex; align-items:center; justify-content:space-between; gap:var(--sp-3); }
+.rfq-card-index { font-size:var(--text-title3); font-weight:800; }
+.rfq-card-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.rfq-card-actions button { min-width:40px; min-height:36px; padding:6px 10px; border:1px solid #ffffff59; border-radius:var(--r-control); background:#ffffff1f; color:#fff; font:inherit; font-size:var(--text-footnote); font-weight:700; cursor:pointer; }
+.rfq-card-actions button:disabled { opacity:.4; cursor:not-allowed; }
+.rfq-card-title { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-3); margin-top:var(--sp-4); font-size:var(--text-title2); font-weight:800; }
+.rfq-segmented { display:inline-flex; padding:3px; border-radius:var(--r-pill); background:#ffffff26; }
+.rfq-segmented button { min-height:40px; padding:6px 16px; border:0; border-radius:var(--r-pill); background:transparent; color:#fff; font:inherit; font-size:var(--text-title3); font-weight:800; cursor:pointer; }
+.rfq-segmented button[aria-pressed="true"] { background:#fff; color:#0a4f70; }
+.rfq-currency { display:inline-flex; align-items:center; gap:6px; font-size:var(--text-callout); font-weight:600; }
+.rfq-currency select { min-height:40px; padding:4px 8px; border:1px solid #ffffff73; border-radius:var(--r-control); background:#ffffff26; color:#fff; font:inherit; font-weight:700; }
+.rfq-currency option { color:#153445; }
+.rfq-pair { display:grid; grid-template-columns:1fr 1fr; border-bottom:1px solid #c8dce1; }
+.rfq-pair > .rfq-slot + .rfq-slot { border-left:1px solid #bdd7de; }
+.rfq-summary { background:var(--accent-soft); }
+.rfq-slot { min-width:0; padding:var(--sp-4) var(--sp-5); }
+.rfq-slot-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.rfq-label { color:#286174; font-size:var(--text-footnote); font-weight:700; }
+.rfq-value { display:flex; align-items:baseline; gap:6px; margin-top:var(--sp-2); }
+.rfq-value input { width:100%; min-width:0; min-height:var(--tap-min); padding:6px 10px; border:1px solid var(--separator-solid); border-radius:var(--r-control); background:var(--bg-inset); color:var(--label); font:inherit; font-size:var(--text-title2); font-weight:800; }
+.rfq-unit { color:#286174; font-size:var(--text-callout); font-weight:700; white-space:nowrap; }
+.rfq-solve { min-width:44px; min-height:32px; padding:4px 10px; border:1px solid var(--accent); border-radius:var(--r-pill); background:transparent; color:var(--accent-strong); font:inherit; font-size:var(--text-footnote); font-weight:800; cursor:pointer; }
+.rfq-solve[aria-pressed="true"] { background:var(--accent); color:#fff; }
+.rfq-solve:disabled { opacity:.45; cursor:not-allowed; }
+.rfq-price.is-target .rfq-value input { border-style:dashed; border-color:var(--accent); background:var(--accent-soft); }
+.rfq-price.is-target .rfq-value input::placeholder { color:var(--accent-strong); font-weight:800; opacity:1; }
+.rfq-price.is-disabled .rfq-value, .rfq-price.is-disabled .rfq-label { opacity:.55; }
+.rfq-type { width:100%; min-height:40px; margin-top:var(--sp-2); padding:4px 8px; border:1px solid var(--separator-solid); border-radius:var(--r-control); background:var(--bg-elevated); color:var(--label); font:inherit; font-size:var(--text-subheadline); }
+.rfq-underlyings { padding:var(--sp-4) var(--sp-5); border-bottom:1px solid #c8dce1; }
+.rfq-chips { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:var(--sp-2); }
+.rfq-chip { display:inline-flex; align-items:center; gap:4px; padding:4px 4px 4px 12px; border-radius:9px; background:#e7f2f4; color:#153f54; font-size:var(--text-headline); font-weight:900; }
+.rfq-chip button { min-width:32px; min-height:32px; border:0; border-radius:8px; background:transparent; color:inherit; font:inherit; font-size:var(--text-headline); cursor:pointer; }
+.rfq-chips input { flex:1 1 180px; min-width:0; min-height:var(--tap-min); padding:6px 10px; border:1px dashed var(--separator-solid); border-radius:var(--r-control); background:var(--bg-inset); color:var(--label); font:inherit; font-size:var(--text-callout); text-transform:uppercase; }
+.rfq-chips input::placeholder { text-transform:none; }
+.rfq-note p { margin:var(--sp-2) 0 0; color:#286174; font-size:var(--text-subheadline); line-height:1.5; }
+.rfq-card-footer { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-3); padding:var(--sp-4) var(--sp-5); background:linear-gradient(120deg, var(--accent-soft), #eef6f7); color:#286174; font-size:var(--text-subheadline); font-weight:700; }
+.rfq-card-footer input { width:9.5em; min-height:40px; padding:4px 10px; border:1px solid var(--separator-solid); border-radius:var(--r-control); background:var(--bg-elevated); color:var(--label); font:inherit; }
+.rfq-error { flex-basis:100%; margin:var(--sp-2) 0 0; color:var(--tint-red); font-size:var(--text-footnote); font-weight:700; line-height:1.4; }
+.rfq-hero-error { padding:6px 10px; border-radius:8px; background:#fff; color:#b42318; }
+.rfq-slot.has-error .rfq-value input, .rfq-underlyings.has-error .rfq-chips input, .rfq-card-footer.has-error input { border-color:var(--tint-red); }
+.rfq-price.has-error .rfq-solve { border-color:var(--tint-red); }
+.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+/* Phones: the whole card fits one screen, as it does on a tablet or desktop. The pairs stay two
+   columns like the quote image, with tighter spacing and type; controls stay 30px or more.
+   It was 1,340px tall at 375px wide when every pair stacked into one column. */
+@media (max-width: 480px) {
+  .rfq-cards { gap:var(--sp-4); margin-top:var(--sp-3); }
+  .rfq-card { border-radius:var(--r-card); }
+  .rfq-card-hero { padding:var(--sp-2) var(--sp-3); }
+  .rfq-card-index { font-size:var(--text-headline); }
+  .rfq-card-actions { gap:4px; }
+  .rfq-card-actions button { min-width:34px; min-height:32px; padding:4px 8px; }
+  .rfq-card-title { gap:var(--sp-2); margin-top:var(--sp-2); font-size:var(--text-headline); }
+  .rfq-segmented button { min-height:32px; padding:4px 14px; font-size:var(--text-headline); }
+  .rfq-title-text { display:none; }
+  .rfq-currency { font-size:var(--text-footnote); }
+  .rfq-currency select { min-height:32px; padding:2px 6px; }
+  .rfq-slot { padding:6px 10px; }
+  .rfq-label { font-size:var(--text-caption); }
+  .rfq-value { gap:4px; margin-top:var(--sp-1); }
+  .rfq-value input { min-height:34px; padding:3px 8px; font-size:var(--text-headline); }
+  .rfq-unit { font-size:var(--text-footnote); }
+  .rfq-solve { min-width:34px; min-height:24px; padding:2px 8px; font-size:var(--text-caption); }
+  .rfq-type { min-height:30px; margin-top:var(--sp-1); padding:2px 6px; font-size:var(--text-footnote); }
+  .rfq-underlyings { padding:6px 10px; }
+  .rfq-chips { gap:6px; margin-top:var(--sp-1); }
+  .rfq-chip { padding:2px 2px 2px 8px; font-size:var(--text-callout); }
+  .rfq-chip button { min-width:28px; min-height:28px; }
+  .rfq-chips input { flex-basis:72px; min-height:34px; padding:3px 8px; font-size:var(--text-subheadline); }
+  .rfq-note p { margin-top:2px; font-size:var(--text-caption2); line-height:1.35; }
+  .rfq-card-footer { gap:var(--sp-2); padding:6px 10px; font-size:var(--text-footnote); }
+  .rfq-card-footer input { min-height:32px; }
+}
+/* Only the narrowest phones stack the pairs, where two columns would cut the values short. */
+@media (max-width: 300px) {
+  .rfq-pair { grid-template-columns:1fr; }
+  .rfq-pair > .rfq-slot + .rfq-slot { border-left:0; border-top:1px solid #bdd7de; }
+}
+
+/* Voice dialog (voice-input.mjs, ADR 0090). Shared tokens only, so styles-dark.css carries it into dark mode. */
+.voice-dialog { max-height:calc(100dvh - 32px); overflow-y:auto; }
+.voice-dialog-head { display:flex; align-items:center; justify-content:space-between; gap:var(--sp-3); }
+.voice-dialog-head h2 { margin:0; font-size:var(--text-title3); letter-spacing:-.01em; }
+.voice-dialog .voice-dialog-close { min-width:var(--tap-min); padding:0; border-radius:var(--r-pill); background:var(--bg-inset); color:var(--label); font-size:var(--text-title3); line-height:1; }
+.voice-dialog-hint, .voice-dialog-privacy { margin:var(--sp-2) 0 0; color:var(--label-2); font-size:var(--text-subheadline); line-height:1.5; }
+.voice-dialog-sample { margin:var(--sp-2) 0 0; padding:var(--sp-3) var(--sp-4); border-left:4px solid var(--accent); border-radius:var(--r-control); background:var(--bg-inset); color:var(--label); font-size:var(--text-callout); font-weight:600; line-height:1.6; }
+.voice-dialog-more { margin-top:var(--sp-4); padding-top:var(--sp-2); border-top:1px solid var(--separator); }
+.voice-dialog-more summary { min-height:var(--tap-min); display:flex; align-items:center; color:var(--accent); font-size:var(--text-subheadline); font-weight:600; cursor:pointer; }
+.voice-dialog-examples { width:100%; border-collapse:collapse; font-size:var(--text-footnote); line-height:1.5; }
+.voice-dialog-examples th, .voice-dialog-examples td { padding:var(--sp-2); border-bottom:1px solid var(--separator); text-align:left; vertical-align:top; }
+.voice-dialog-examples thead th { color:var(--label-2); font-weight:600; }
+.voice-dialog-examples tbody th { width:7.5em; color:var(--label-2); font-weight:600; white-space:nowrap; }
+.voice-dialog-tips { margin:var(--sp-2) 0 0; padding-left:1.2em; color:var(--label-2); font-size:var(--text-footnote); line-height:1.5; }
+.voice-dialog-lexicon { margin-top:var(--sp-1); }
+.voice-dialog-lexicon summary { min-height:var(--tap-min); display:flex; align-items:center; color:var(--accent); font-size:var(--text-subheadline); font-weight:600; cursor:pointer; }
+.voice-dialog-lexicon-list { display:grid; gap:var(--sp-1); margin:var(--sp-2) 0 0; padding:0; list-style:none; }
+.voice-dialog-lexicon-list li { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2); padding:var(--sp-1) var(--sp-2); border-radius:var(--r-control); background:var(--bg-inset); font-size:var(--text-subheadline); }
+.voice-dialog-lexicon-list li.is-empty { color:var(--label-2); background:transparent; }
+.voice-lexicon-pair { font-weight:600; overflow-wrap:anywhere; }
+.voice-dialog-lexicon-list small { color:var(--label-2); font-size:var(--text-caption); }
+.voice-dialog .voice-dialog-lexicon-list button { min-height:32px; margin-left:auto; padding:4px 12px; font-size:var(--text-footnote); }
+.voice-dialog-lexicon-add { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--sp-2); margin-top:var(--sp-2); }
+.voice-dialog-lexicon-add label { display:grid; flex:1 1 7.5em; gap:2px; color:var(--label-2); font-size:var(--text-footnote); font-weight:600; }
+.voice-dialog-lexicon-add input { min-width:0; min-height:36px; padding:4px 8px; border:1px solid var(--separator-solid); border-radius:var(--r-control); background:var(--bg-inset); color:var(--label); font:inherit; font-size:var(--text-callout); }
+.voice-dialog-engines { display:flex; flex-wrap:wrap; gap:0 var(--sp-4); margin:var(--sp-3) 0 0; padding:0; border:0; }
+.voice-dialog-engines legend { padding:0; color:var(--label-2); font-size:var(--text-footnote); font-weight:600; }
+.voice-dialog-engines label { display:inline-flex; align-items:center; gap:var(--sp-2); min-height:var(--tap-min); }
+.voice-dialog-engines input { width:1.15em; height:1.15em; accent-color:var(--accent); }
+.voice-dialog .voice-dialog-record { width:100%; min-height:56px; margin-top:var(--sp-3); border-radius:var(--r-card); font-size:var(--text-headline); font-weight:700; }
+.voice-dialog .voice-dialog-record[aria-pressed="true"] { background:var(--tint-red); color:#fff; }
+.voice-dialog .voice-dialog-record:disabled { opacity:.65; cursor:progress; }
+.voice-dialog-status { margin:var(--sp-2) 0 0; }
+.voice-dialog-label { display:block; margin:var(--sp-2) 0 var(--sp-1); color:var(--label-2); font-size:var(--text-footnote); font-weight:600; }
+.voice-dialog textarea { box-sizing:border-box; width:100%; padding:var(--sp-2) var(--sp-3); border:1px solid var(--separator-solid); border-radius:var(--r-control); background:var(--bg-inset); color:var(--label); font:inherit; font-size:var(--text-body); line-height:1.5; resize:vertical; }
+.voice-dialog textarea:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3.5px #0a7c8a2e; }
+/* 「還缺」 (ADR 0090): one button per field the card still needs, and the answers already given. */
+.voice-dialog-missing { margin-top:var(--sp-2); }
+.voice-dialog-missing-label { margin:0 0 var(--sp-1); color:var(--label-2); font-size:var(--text-footnote); font-weight:600; }
+.voice-dialog-missing-label.is-complete { color:#0e6e54; }
+.voice-dialog-chips { display:flex; flex-wrap:wrap; gap:var(--sp-2); margin-bottom:var(--sp-2); }
+.voice-dialog .voice-chip { min-height:var(--tap-min); padding:6px 14px; border-radius:var(--r-pill); font-size:var(--text-subheadline); }
+.voice-dialog .voice-chip.is-answer { background:var(--bg-inset); color:var(--label); box-shadow:inset 0 0 0 1px var(--separator-solid); }
+.voice-dialog .voice-chip:disabled { opacity:.5; cursor:default; }
+.voice-dialog-preview h3 { margin:var(--sp-4) 0 var(--sp-2); font-size:var(--text-headline); }
+.voice-dialog-preview ul { display:grid; gap:var(--sp-1); margin:0; padding:0; list-style:none; }
+.voice-dialog-preview li { display:grid; grid-template-columns:minmax(6.5em, auto) 1fr auto 1fr; align-items:baseline; gap:var(--sp-2); padding:var(--sp-2) var(--sp-3); border-radius:var(--r-control); background:var(--bg-inset); font-size:var(--text-subheadline); }
+.voice-change-label { color:var(--label-2); font-size:var(--text-footnote); font-weight:600; }
+.voice-change-before { color:var(--label-2); overflow-wrap:anywhere; }
+.voice-change-arrow { color:var(--accent); }
+.voice-change-after { color:var(--label); overflow-wrap:anywhere; }
+.voice-dialog-preview .voice-dialog-notes li { display:block; padding:var(--sp-1) 0; background:transparent; color:var(--label-2); }
+.voice-dialog-actions { display:flex; justify-content:flex-end; gap:var(--sp-2); margin-top:var(--sp-4); }
+.voice-dialog-actions button:disabled { opacity:.5; cursor:not-allowed; }
+@media (max-width: 760px) {
+  .voice-dialog-preview li { grid-template-columns:1fr auto 1fr; }
+  .voice-change-label { grid-column:1 / -1; }
+}
+
+/* 卡片／表格 switch (ADR 0090). */
+.view-switch { display:inline-flex; gap:2px; padding:2px; border-radius:var(--r-pill); background:var(--accent-soft); }
+.view-switch button { min-height:36px; padding:6px 14px; border:0; border-radius:var(--r-pill); background:transparent; color:var(--accent-strong); font-weight:600; cursor:pointer; }
+.view-switch button[aria-pressed="true"] { background:var(--accent); color:#fff; }

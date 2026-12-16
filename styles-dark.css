@@ -296,3 +296,19 @@ dialog.backend-card-preview { background: rgba(3,34,49,.72) !important; }
    box with near-white text — the one state where the user most needs to read what they typed.
    The !important here exists only to counter that one. */
 .invalid { background: #d1352b26 !important; color: var(--label) !important; }
+
+/* Entry cards and the voice dialog (ADR 0090). Their surfaces and inputs follow the tokens above;
+   these are the literal light-mode tints the quote-card look uses. */
+.rfq-card { border-color:#2c4a52; }
+.rfq-label, .rfq-unit, .rfq-note p, .rfq-card-footer { color:#9cc3cf; }
+.rfq-pair, .rfq-underlyings { border-color:#2c4a52; }
+.rfq-pair > .rfq-slot + .rfq-slot { border-color:#2c4a52; }
+.rfq-chip { background:#1d3d47; color:#d9eef2; }
+.rfq-card-footer { background:linear-gradient(120deg, #123840, #16323a); }
+.rfq-hero-error { background:#2a1515; color:#ffb4ab; }
+@media (max-width: 300px) {
+  .rfq-pair > .rfq-slot + .rfq-slot { border-top-color:#2c4a52; }
+}
+.voice-dialog-missing-label.is-complete { color: #4fd39a; }
+/* 卡片／表格 switch: the lifted accent needs dark text. */
+.view-switch button[aria-pressed="true"] { color: #08262b; }

@@ -8,11 +8,11 @@
     <link rel="icon" href="./icon.svg?v=icon-v1" type="image/svg+xml" />
     <link rel="icon" href="./icon-32.png?v=icon-v1" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=icon-v1" />
-    <link rel="stylesheet" href="./styles.css?v=saved-rfqs-v1" />
+    <link rel="stylesheet" href="./styles.css?v=entry-cards-v1" />
     <link
       id="darkSheet"
       rel="stylesheet"
-      href="./styles-dark.css?v=saved-rfqs-v1"
+      href="./styles-dark.css?v=entry-cards-v1"
       media="(prefers-color-scheme: dark)"
     />
     <script>
@@ -31,6 +31,22 @@
         } catch (err) {
           /* Private mode can throw on localStorage; the OS setting stays in charge. */
         }
+      })();
+    </script>
+    <script>
+      /* ADR 0090: the entry view (表格 or 卡片) before first paint, so a phone never flashes the table
+         first: the stored choice, else cards on a narrow screen. app.js loads the cards module. */
+      (function () {
+        var view = null;
+        try {
+          view = localStorage.getItem("fcn-quote-app.entry-view.v1");
+        } catch (err) {
+          /* Private mode: fall back to the screen width. */
+        }
+        if (view !== "cards" && view !== "table") {
+          view = window.matchMedia && window.matchMedia("(max-width: 760px)").matches ? "cards" : "table";
+        }
+        document.documentElement.dataset.entryView = view;
       })();
     </script>
   </head>
@@ -68,7 +84,7 @@
       </aside>
 
       <section class="notice" aria-label="填寫說明">
-        <strong>求值規則：</strong>請先選擇要求值的欄位；系統會自動將該欄留白並鎖定，避免誤填。
+        <strong>求值規則：</strong>表格請先選「求值欄位」，卡片請在價格欄按「求」；該欄會自動留白並鎖定，避免誤填，其餘價格條件都要填寫。
         <button id="showHelp" type="button" class="link-button">查看詳細規則</button>
       </section>
 
@@ -133,6 +149,10 @@
             <p>每筆交易依序填寫基本條件、連結標的、收益條件與風險交割設定。</p>
             <p class="fixed-terms-summary">固定條件：每月觀察｜OTC Note｜生效日 T+7</p>
           </div>
+          <div class="entry-view-switch view-switch" role="group" aria-label="輸入方式">
+            <button type="button" data-view-mode="cards" aria-pressed="false">卡片</button>
+            <button type="button" data-view-mode="table" aria-pressed="true">表格</button>
+          </div>
           <div class="field-group-legend" aria-label="欄位分區說明">
             <span class="legend-basic">基本條件</span>
             <span class="legend-underlying">連結標的</span>
@@ -177,6 +197,7 @@
             </table>
           </div>
         </div>
+        <section id="entryCards" class="rfq-cards" aria-label="詢價卡"></section>
       </section>
 
       <section id="quotePreviewPanel" class="quote-preview-panel" hidden aria-label="報價圖預覽">
@@ -254,6 +275,7 @@
     <dialog id="emailIssuerDialog" class="issuer-dialog">
       <form id="emailIssuerForm" class="dialog-content">
         <h2>選擇詢價對象</h2>
+        <p id="emailIssuerDateNote" class="issuer-warning" role="status" hidden></p>
         <p>系統會依選擇建立對應主旨與 Excel 欄位順序的郵件表格，並複製至剪貼簿供您貼入郵件本文。</p>
         <label for="emailIssuerSelect">詢價對象</label>
         <select id="emailIssuerSelect" name="emailIssuer">
@@ -298,11 +320,11 @@
     </dialog>
 
     <script type="module" src="./market-holidays.mjs?v=market-holidays-v1"></script>
-    <script type="module" src="./app.js?v=upfront-exempt-v1"></script>
+    <script type="module" src="./app.js?v=entry-cards-v1"></script>
     <script type="module" src="./earnings-advisory.mjs?v=undo-resume-v1"></script>
     <script type="module">
       if (location.hostname === "app.yintsun66.com" || new URLSearchParams(location.search).get("backend") === "1") {
-        import("./backend-client.js?v=et-check-v1");
+        import("./backend-client.js?v=entry-cards-v1");
       }
     </script>
     <script>

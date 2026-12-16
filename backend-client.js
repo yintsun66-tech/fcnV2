@@ -321,6 +321,7 @@
     <dialog id="backendIssuerPicker" class="backend-dialog">
       <form id="backendIssuerPickerForm" class="backend-panel">
         <div class="backend-results-heading"><div><p class="eyebrow">SELECT ISSUERS</p><h2>選擇詢價與比價的發行機構</h2></div></div>
+        <p id="backendIssuerPickerDateNote" class="issuer-warning" role="status" hidden></p>
         <p class="backend-archive-note">只有勾選的機構會列入本次詢價與比價。BNP／MS／JPM／BARCLAYS 共用一封詢價信，勾選其中任一家就會寄出該封，但只有勾選者列入比價。</p>
         <label class="issuer-pick-all" style="display:block;margin:6px 0"><input type="checkbox" id="issuerPickAll" checked> <b>全部發行機構</b></label>
         <div class="issuer-fast-actions" aria-label="精簡詢價快捷操作">
@@ -358,6 +359,9 @@
   const issuerPickerSummary = document.querySelector("#backendIssuerPickerSummary");
   const issuerPickerHint = document.querySelector("#backendIssuerPickerHint");
   const issuerPickerError = document.querySelector("#backendIssuerPickerError");
+  // ADR 0090: the entry form's trade-date reminder (a weekend moved to the next business day, or a
+  // date that is not today), shown where the request is confirmed.
+  const issuerPickerDateNote = document.querySelector("#backendIssuerPickerDateNote");
   const issuerFastStart = document.querySelector("#issuerFastStart");
   const issuerFastApply = document.querySelector("#issuerFastApply");
   const issuerFastSave = document.querySelector("#issuerFastSave");
@@ -705,6 +709,15 @@
     document.dispatchEvent(new CustomEvent("fcn:upfront-band", { detail: { exempt } }));
   }
 
+  // ADR 0090: voice input on the entry cards needs a session (Whisper and the personal lexicon), so
+  // the cards offer 語音 only while someone is signed in here. The static site never sets this.
+  function applyVoiceInput(user) {
+    const on = Boolean(user) && !user.passwordChangeRequired;
+    if (on) document.documentElement.dataset.voiceInput = "on";
+    else delete document.documentElement.dataset.voiceInput;
+    document.dispatchEvent(new CustomEvent("fcn:voice-input", { detail: { on } }));
+  }
+
   function setUser(user) {
     if (state.user?.id !== user?.id) {
       applySavedRfqs([]);
@@ -712,6 +725,7 @@
     }
     state.user = user;
     applyUpfrontBand(user);
+    applyVoiceInput(user);
     setMobileActionsExpanded(false);
     // Signed out, the bar stays on screen with only 登入: a dismissed login sheet was otherwise a dead end.
     userbar.hidden = Boolean(user?.passwordChangeRequired);
@@ -1180,14 +1194,14 @@
       if (issuers.length) setIssuerSelection(issuers);
       if (rfqHistoryDialog.open) rfqHistoryDialog.close();
       if (progressDialog.open) closeRfqProgress();
-      const notes = [`已載入 ${detail.loaded} 筆原條件，Trade Date 已改為今天。`];
+      const notes = [`已載入 ${detail.loaded} 筆原條件，Trade Date 已改為今天（週末則為下一個營業日）。`];
       if (issuers.length) notes.push(`已勾選原本的 ${issuers.length} 家發行機構。`);
       if (detail.skipped > 0) notes.push(`原詢價另有 ${detail.skipped} 筆超過 ${20} 筆上限，未載入。`);
       if (detail.rejected?.length) notes.push(`下列欄位的原值已不在可選清單，請重新確認：${detail.rejected.join("、")}。`);
       notes.push("確認條件後請自行按「發送詢價條件」，系統不會自動送出。");
       statusElement.textContent = notes.join("");
       statusElement.classList.remove("success");
-      scrollIntoViewAfterSheetClose("#quoteTable");
+      scrollIntoViewAfterSheetClose(".entry-workspace");
     } catch (error) {
       statusElement.textContent = error instanceof Error ? error.message : "無法載入原詢價條件。";
       statusElement.classList.remove("success");
@@ -1914,7 +1928,7 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
     issuerPickAll.checked = enabledItems.length > 0 && enabledItems.every(item => item.checked);
   }
 
-  async function openIssuerPicker() {
+  async function openIssuerPicker(dateNotice = null) {
     if (!state.user) { showAuth(); return; }
     const kiIssue = kiBarrierIssue();
     if (kiIssue) { statusElement.textContent = kiIssue; statusElement.classList.remove("success"); return; }
@@ -1935,6 +1949,8 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
     }
     if (controls) applyPausedIssuers(controls);
     issuerPickerError.textContent = "";
+    issuerPickerDateNote.textContent = dateNotice ?? "";
+    issuerPickerDateNote.hidden = !dateNotice;
     refreshFastIssuerPresetButton();
     updateIssuerPickerSummary();
     if (!issuerPickerDialog.open) issuerPickerDialog.showModal();
@@ -1984,15 +2000,16 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
   }
 
   function validateTradeInputs() {
-    const detail = { error: null };
+    const detail = { error: null, dateNotice: null };
     document.dispatchEvent(new CustomEvent("fcn:validate-trades", { detail }));
-    return !detail.error;
+    return detail.error ? null : detail;
   }
 
   document.addEventListener("click", event => {
     if (event.target.closest("#sendQuotes")) {
       event.preventDefault(); event.stopImmediatePropagation();
-      if (validateTradeInputs()) openIssuerPicker();
+      const checked = validateTradeInputs();
+      if (checked) void openIssuerPicker(checked.dateNotice);
     }
   }, true);
   issuerPickAll.addEventListener("change", () => {
