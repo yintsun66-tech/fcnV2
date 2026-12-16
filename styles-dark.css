@@ -17,6 +17,8 @@
   --accent: #3ab3c4; --accent-strong: #5cc9d8; --accent-soft: #3ab3c422;
   --teal-blue: #4aa8d0; --teal-green: #35b892; --teal-core: #3ab3c4; --teal-deep: #6fa8b0;
   --tint-red: #ff6961;
+  --tint-amber: #ffb340;
+  --tint-green: #4cd3a3;
   --shadow-1: 0 1px 2px #00000059; --shadow-2: 0 4px 12px #0000006b;
   --shadow-3: 0 12px 32px #00000080;
 }

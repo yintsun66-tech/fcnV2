@@ -13,6 +13,8 @@
   --teal-core: #0a7c8a;  /* 收益條件 */
   --teal-deep: #2a6f78;  /* 風險與交割 */
   --tint-red: #d1352b;
+  --tint-amber: #9a5b00; /* 留意 (ADR 0093): a date within a week */
+  --tint-green: #0e6e54; /* 安全 (ADR 0094): far from the floor */
   /* Grouped-background hierarchy: the page sits behind, cards sit on top. */
   --bg-grouped: #f2f2f7; --bg-elevated: #ffffff; --bg-inset: #f7f7fa;
   --label: #1c1c1e; --label-2: #3c3c43bf; --label-3: #3c3c434d;
@@ -914,3 +916,58 @@ html:not([data-entry-view="cards"]) #entryCards { display:none; }
 .view-switch { display:inline-flex; gap:2px; padding:2px; border-radius:var(--r-pill); background:var(--accent-soft); }
 .view-switch button { min-height:36px; padding:6px 14px; border:0; border-radius:var(--r-pill); background:transparent; color:var(--accent-strong); font-weight:600; cursor:pointer; }
 .view-switch button[aria-pressed="true"] { background:var(--accent); color:#fff; }
+
+/* 我的商品追蹤 (ADR 0093): four one-line answers per card, the rest folded into 條款與明細. */
+.tracking-toolbar #backendTrackingCodes { flex:1 1 220px; width:auto; }
+.tracking-hint { margin:6px 0 0; font-size:var(--text-footnote); }
+.tracking-chips { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 8px; }
+.tracking-chips button { padding:6px 12px; border:1px solid var(--separator-solid); border-radius:var(--r-pill); background:var(--bg-elevated); color:var(--label); font-size:var(--text-subheadline); font-weight:600; cursor:pointer; }
+.tracking-chips button span { margin-left:4px; color:var(--label-2); font-variant-numeric:tabular-nums; }
+.tracking-chips button[aria-pressed="true"] { border-color:var(--accent); background:var(--accent); color:#fff; }
+.tracking-chips button[aria-pressed="true"] span { color:#fff; }
+.tracking-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.tracking-tools input[type="search"], .tracking-tools select { min-height:var(--tap-min); padding:6px 10px; border:1px solid var(--separator-solid); border-radius:var(--r-control); background:var(--bg-elevated); color:var(--label); font:inherit; }
+.tracking-tools input[type="search"] { flex:1 1 200px; min-width:0; }
+.tracking-toggle { display:inline-flex; gap:6px; align-items:center; min-height:var(--tap-min); color:var(--label-2); font-size:var(--text-subheadline); }
+.tracking-toggle[hidden] { display:none; }
+.tracking-list { align-items:start; max-height:62vh; }
+.tracking-group { display:flex; grid-column:1/-1; gap:8px; align-items:baseline; margin:6px 2px -4px; color:var(--label); font-size:var(--text-subheadline); font-weight:700; }
+.tracking-group span { color:var(--label-2); font-size:var(--text-footnote); font-weight:600; }
+.tracking-card { gap:8px; align-content:start; }
+.tracking-card.is-ended { border-left-color:var(--label-3); }
+.tracking-card .tracking-badge { flex:none; padding:4px 9px; border-radius:var(--r-pill); background:var(--accent-soft); color:var(--accent-strong); font-size:var(--text-caption); font-weight:700; }
+.tracking-card.is-ended .tracking-badge { background:var(--bg-inset); color:var(--label-2); }
+.tracking-underlyings { margin:0; color:var(--label); font-size:var(--text-callout); font-weight:700; overflow-wrap:anywhere; }
+.tracking-lines { display:grid; gap:8px; margin:0; }
+.tracking-line { display:grid; grid-template-columns:2.6em minmax(0,1fr); gap:8px; align-items:baseline; }
+.tracking-line dt { color:var(--label-2); font-size:var(--text-footnote); font-weight:700; }
+.tracking-line dd { min-width:0; margin:0; }
+.tracking-main { color:var(--label); font-size:var(--text-callout); font-weight:650; font-variant-numeric:tabular-nums; }
+.tracking-line small { display:block; margin-top:1px; color:var(--label-2); font-size:var(--text-footnote); line-height:1.4; overflow-wrap:anywhere; }
+.tracking-line.is-muted .tracking-main { color:var(--label-2); font-weight:600; }
+.tracking-line.is-danger .tracking-main { color:var(--tint-red); }
+.tracking-chip { display:inline-block; padding:1px 8px; border-radius:var(--r-pill); background:var(--bg-inset); color:var(--label-2); font-size:var(--text-caption); font-weight:700; white-space:nowrap; vertical-align:1px; }
+.tracking-chip.is-warn { background:#c27c0e24; color:var(--tint-amber); }
+.tracking-chip.is-danger { background:#d1352b1f; color:var(--tint-red); }
+.tracking-chip.is-safe { background:#128a6a1f; color:var(--tint-green); }
+.tracking-table td.is-warn { color:var(--tint-amber); font-weight:700; }
+.tracking-table td.is-danger { color:var(--tint-red); font-weight:700; }
+.tracking-table td.is-locked { color:var(--tint-green); }
+.tracking-details { padding-top:4px; border-top:1px solid var(--separator); }
+.tracking-details summary { display:flex; align-items:center; min-height:40px; color:var(--accent-strong); font-size:var(--text-footnote); font-weight:700; cursor:pointer; }
+.tracking-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 14px; margin:4px 0 10px; }
+.tracking-facts div { display:flex; justify-content:space-between; gap:8px; font-size:var(--text-footnote); }
+.tracking-facts dt { color:var(--label-2); }
+.tracking-facts dd { margin:0; color:var(--label); text-align:right; font-variant-numeric:tabular-nums; }
+.tracking-table { margin:0 0 10px; overflow-x:auto; }
+.tracking-table table { width:100%; border-collapse:collapse; font-size:var(--text-footnote); font-variant-numeric:tabular-nums; }
+.tracking-table th, .tracking-table td { padding:4px 6px; border-bottom:1px solid var(--separator); text-align:right; white-space:nowrap; }
+.tracking-table th:first-child, .tracking-table td:first-child { text-align:left; }
+.tracking-table thead th { color:var(--label-2); font-weight:700; }
+.tracking-table tr.is-paid td { color:var(--label-2); }
+.tracking-footnote { margin:0 0 8px; color:var(--label-2); font-size:var(--text-caption); }
+.tracking-actions { display:flex; justify-content:flex-end; }
+@media (max-width: 700px) {
+  .tracking-facts { grid-template-columns:1fr; }
+  .tracking-list { max-height:none; }
+}

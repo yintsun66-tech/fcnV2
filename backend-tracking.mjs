@@ -3,12 +3,21 @@
 // early, returned its principal or converted into a stock, and how much coupon it has paid so far.
 // Every result comes from the central lifecycle record; the user maintains nothing.
 // Loaded only when the dialog is first opened, so nothing here can slow or break the quoting flow.
+//
+// ADR 0093: each card answers four questions in a fixed order, one line each — when it ends, what it
+// pays, when it can leave early, and which stock it could deliver — with the terms, the prices per
+// underlying and the coupon schedule folded into a details section. Amounts are per 10,000 of
+// principal. The list groups by the month a product ends; status chips, a search box and an issuer
+// filter replace the old tabs (「未來兩個月到期」 is now a chip).
 
 // ---------------------------------------------------------------------------------------------
 // Pure helpers (tested in backend/test/backend-tracking.test.ts)
 
 const CODE = /^[A-Z0-9]{2,12}$/u;
 const CODE_HEADERS = ["商品代號", "產品編號", "商品代碼", "產品代號"];
+
+/** The principal the card's amounts are counted on. */
+export const FACE_AMOUNT = 10_000;
 
 /** Codes typed or pasted: separated by spaces, commas, semicolons or new lines. */
 export function splitCodes(text) {
@@ -73,16 +82,338 @@ export function formatDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/u.test(String(value ?? "")) ? String(value).replaceAll("-", "/") : "—";
 }
 
+/** MM/DD, for dates inside a sentence. */
+export function formatShortDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/u.test(String(value ?? "")) ? `${value.slice(5, 7)}/${value.slice(8, 10)}` : "—";
+}
+
 export function formatPct(value, places = 2) {
   return typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(places)}%` : "—";
+}
+
+/** A percentage of principal as an amount on FACE_AMOUNT: 3.3333 → "333.33", 100.7727 → "10,077.27". */
+export function formatAmount(pct) {
+  if (typeof pct !== "number" || !Number.isFinite(pct)) return "—";
+  const amount = Math.round(pct * FACE_AMOUNT) / 100;
+  return amount.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 }
 
 function formatPeriods(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
-function daysBetween(from, to) {
+/** A term percentage without trailing zeros: 80 → "80%", 72.5 → "72.5%". */
+function termPct(value) {
+  return typeof value === "number" && Number.isFinite(value) ? `${Number(value.toFixed(4))}%` : "—";
+}
+
+export function daysBetween(from, to) {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** The ticker without its US exchange code (NVDA UQ → NVDA); other markets keep theirs (7203 JT). */
+export function shortSymbol(code) {
+  const text = String(code ?? "").trim();
+  return text.replace(/\s+U[A-Z]$/u, "");
+}
+
+/**
+ * A price at a percentage of the entry, four decimals rounded half up (the user's rule of
+ * 2026-12-04 for Strike, KO and KI prices); null when either is missing.
+ */
+export function pricedAt(entry, pct) {
+  if (typeof entry !== "number" || !(entry > 0) || typeof pct !== "number" || !(pct > 0)) return null;
+  const raw = entry * pct / 100;
+  return Number(`${Math.round(Number(`${Number(raw.toPrecision(12))}e4`))}e-4`);
+}
+
+/** Each underlying with its entry price and the Strike, KO and KI prices on it. */
+export function legPrices(view) {
+  const terms = view.terms ?? {};
+  return (view.underlyings ?? []).map((underlying, index) => {
+    const entry = (view.entryPrices ?? [])[index] ?? null;
+    return {
+      underlying,
+      entry,
+      strike: pricedAt(entry, terms.strikePct),
+      ko: pricedAt(entry, terms.koBarrierPct),
+      ki: pricedAt(entry, terms.kiBarrierPct)
+    };
+  });
+}
+
+/** +8.2% / -6.1%, from a ratio less one. */
+export function formatSigned(ratio) {
+  if (typeof ratio !== "number" || !Number.isFinite(ratio)) return "—";
+  const pct = Math.round(ratio * 1000) / 10;
+  return `${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
+}
+
+const hasKnockIn = terms => typeof terms.kiBarrierPct === "number" && terms.kiBarrierPct > 0
+  && String(terms.kiType ?? "").trim().toUpperCase() !== "NONE";
+
+/**
+ * ADR 0094: each underlying against the latest stored close — how far from its KO price (`toKo`,
+ * negative while below it) and from its floor (`toFloor`: the knock-in price, or the strike price
+ * when there is no knock-in or it is not below the strike). Null when any close or price is missing.
+ */
+export function priceLegs(view) {
+  const prices = view.prices;
+  if (!prices || !Array.isArray(prices.closes)) return null;
+  const terms = view.terms ?? {};
+  const floorIsStrike = !hasKnockIn(terms) || terms.kiBarrierPct >= (terms.strikePct ?? 0);
+  const legs = legPrices(view).map((leg, index) => {
+    const close = prices.closes[index];
+    const floor = floorIsStrike ? leg.strike : leg.ki;
+    return {
+      ...leg,
+      close: typeof close === "number" && close > 0 ? close : null,
+      floor,
+      floorIsStrike,
+      lockedOn: (prices.lockedOn ?? [])[index] ?? null
+    };
+  });
+  if (!legs.length || legs.some(leg => leg.close === null || leg.entry === null || leg.ko === null || leg.floor === null)) return null;
+  return legs.map(leg => ({
+    ...leg,
+    performance: leg.close / leg.entry,
+    toKo: leg.close / leg.ko - 1,
+    toFloor: leg.close / leg.floor - 1
+  }));
+}
+
+/** The weakest underlying first (lowest close against its entry). */
+function byPerformance(legs) {
+  return [...legs].sort((left, right) => left.performance - right.performance);
+}
+
+const UNKNOWN_PRICES = Object.freeze({
+  NO_CLOSES: "日股收盤價無法自動取得",
+  SPLIT_SUSPECTED: "期初價與交易日收盤相差超過 15%，可能有股票分割",
+  ENTRY: "缺期初價",
+  TERMS: "缺 KO 價",
+  STEP_DOWN: "KO 價逐期遞減，系統尚未支援",
+  CALENDAR: "收盤資料不足"
+});
+
+function staleNote(view) {
+  return view.prices?.stale && view.prices.asOf ? `價格截至 ${formatShortDate(view.prices.asOf)}` : "";
+}
+
+const isOpen = view => view.outcome === "ACTIVE" || view.outcome === "EARLY_REDEMPTION_SCHEDULED";
+
+/** How near a date is: "danger" within two days, "warn" within seven. */
+function nearness(days) {
+  if (days <= 2) return "danger";
+  if (days <= 7) return "warn";
+  return "";
+}
+
+function countdown(asOf, date) {
+  const days = daysBetween(asOf, date);
+  if (!Number.isFinite(days) || days < 0) return null;
+  return { text: days === 0 ? "今日" : `${days} 天後`, level: nearness(days) };
+}
+
+/** The 到期 line: when the principal comes back. */
+export function maturityLine(view, asOf) {
+  if (view.outcome === "EARLY_REDEMPTION_SCHEDULED") {
+    return {
+      label: "出場",
+      main: `${formatDate(view.earlyTerminationDate)} 提前出場`,
+      chip: countdown(asOf, view.earlyTerminationDate),
+      note: "已確定提前到期，當天返還本金與當期配息"
+    };
+  }
+  if (view.outcome === "AWAITING_RESULT") {
+    return {
+      label: "到期",
+      main: view.maturityDate ? formatDate(view.maturityDate) : "到期日未定",
+      chip: view.maturityDate ? countdown(asOf, view.maturityDate) : null,
+      note: `已於 ${formatShortDate(view.finalValuationDate)} 評價，等待交割與到期結果`
+    };
+  }
+  if (!view.maturityDate) return { label: "到期", main: "到期日未定", chip: null, note: "" };
+  const chip = countdown(asOf, view.maturityDate);
+  return {
+    label: "到期",
+    main: formatDate(view.maturityDate),
+    chip: chip && chip.text === "今日" ? { ...chip, text: "今日到期" } : chip,
+    note: view.finalValuationDate ? `最後評價 ${formatShortDate(view.finalValuationDate)}` : ""
+  };
+}
+
+/** The 配息 line: the next coupon of an open product. */
+export function couponLine(view) {
+  const coupon = view.coupon ?? {};
+  const annual = typeof coupon.annualPct === "number" ? `年息 ${termPct(coupon.annualPct)}` : "";
+  if (coupon.basis === "CONDITIONAL") {
+    return { main: "依每日計息條件配息", note: [annual, "系統不估算"].filter(Boolean).join(" · ") };
+  }
+  if (coupon.basis !== "ESTIMATED") return { main: "配息資料不足", note: annual };
+  const main = coupon.nextPaymentDate
+    ? `下次 ${formatShortDate(coupon.nextPaymentDate)} 領 ${formatAmount(coupon.nextPaymentPct)}（${formatPct(coupon.nextPaymentPct)}）`
+    : "已無未付配息";
+  const paid = coupon.periodsPaid > 0
+    ? `已領 ${formatPeriods(coupon.periodsPaid)} 期共 ${formatAmount(coupon.paidPct)}（${formatPct(coupon.paidPct)}）`
+    : "尚未領息";
+  return { main, note: [paid, annual].join(" · ") };
+}
+
+function koTermsText(view) {
+  const terms = view.terms ?? {};
+  if (terms.koBarrierPct == null) return "";
+  const type = view.exit ? (view.exit.memory ? "記憶式" : "") : terms.koType ?? "";
+  return `KO ${termPct(terms.koBarrierPct)}${type ? `・${type}` : ""}`;
+}
+
+function accrualText(knocked) {
+  return knocked.n != null && knocked.N ? `本金＋配息 ${knocked.n}/${knocked.N}` : "本金＋當期配息";
+}
+
+/** Which underlyings the product still waits on, farthest from their KO price first. */
+function waitingText(legs, memory) {
+  const waiting = legs.filter(leg => memory ? leg.lockedOn === null : leg.toKo < 0).sort((left, right) => left.toKo - right.toKo);
+  const list = waiting.map(leg => `${shortSymbol(leg.underlying)}（${formatSigned(leg.toKo)}）`).join("、");
+  const near = waiting.some(leg => leg.toKo >= -0.03);
+  // One underlying has nothing to lock beside itself.
+  if (memory && legs.length > 1) {
+    const locked = legs.length - waiting.length;
+    return { text: `已鎖定 ${locked}/${legs.length} 檔${list ? `，在等 ${list}` : ""}`, near };
+  }
+  return { text: list ? `在等 ${list}` : "各標的都在 KO 價之上", near };
+}
+
+/**
+ * The 出場 line: a KO the closes found (ADR 0094); else which underlyings the product waits on and
+ * how far each is from its KO price; then when it can next leave early and what a KO then would pay.
+ */
+export function exitLine(view, asOf) {
+  const exit = view.exit;
+  const prices = view.prices;
+  if (prices?.status === "KO" && prices.koDate) {
+    const knocked = prices.knockOut ?? {};
+    const pays = typeof knocked.couponPct === "number" ? `，可領 ${formatAmount(100 + knocked.couponPct)}（${accrualText(knocked)}）` : "";
+    const parts = [`預估 ${formatShortDate(knocked.paymentDate)} 出場${pays}`, "以發行機構通知為準"];
+    if (!prices.certain) parts.push("當天收盤距 KO 價不到 0.5%");
+    return { main: `收盤價已觸發 KO（${formatShortDate(prices.koDate)}）`, chip: { text: "待確認", level: "" }, note: parts.join(" · ") };
+  }
+  if (!exit) {
+    const ko = koTermsText(view);
+    return { main: ko || "—", note: ko ? "非 FCN 不估算出場日" : "" };
+  }
+  const every = exit.observation === "PERIOD_END" ? "每期期末" : "每日";
+  if (!exit.nextObservationDate) {
+    return { main: "已無提前出場機會", note: `${formatShortDate(view.finalValuationDate)} 最後評價決定到期結果` };
+  }
+  const guaranteed = asOf < exit.observationStart;
+  const when = guaranteed
+    ? `保證期至 ${formatShortDate(exit.observationStart)}，之後${every}觀察`
+    : `最早 ${formatShortDate(exit.nextObservationDate)} 可出場（${every}觀察）`;
+  const knocked = exit.ifKnockedOut;
+  const pays = knocked
+    ? `若${guaranteed ? "首日" : "當日"} KO，${formatShortDate(knocked.paymentDate)} 領回 ${formatAmount(100 + knocked.couponPct)}（${accrualText(knocked)}）`
+    : "";
+  const legs = priceLegs(view);
+  if (legs) {
+    const waiting = waitingText(legs, exit.memory);
+    const parts = [when, pays];
+    if (prices.status === "NEAR" && prices.koDate) parts.push(`${formatShortDate(prices.koDate)} 收盤距 KO 價不到 0.5%，以發行機構通知為準`);
+    parts.push(staleNote(view));
+    return {
+      main: waiting.text,
+      chip: waiting.near ? { text: "接近 KO", level: prices.stale ? "" : "warn" } : null,
+      note: parts.filter(Boolean).join(" · "),
+      muted: Boolean(prices.stale)
+    };
+  }
+  const parts = [koTermsText(view), pays];
+  if (prices?.status === "UNKNOWN") parts.push(UNKNOWN_PRICES[prices.reason] ?? "收盤價無法判斷");
+  return { main: guaranteed ? `保證期內，${formatShortDate(exit.observationStart)} 起${every}觀察 KO` : `下次觀察 ${formatShortDate(exit.nextObservationDate)}（${every}）`, note: parts.filter(Boolean).join("；") };
+}
+
+/** Floor distance bands of the spec: safe above 15%, watch 5–15%, danger below 5% or broken. */
+function floorLevel(toFloor) {
+  if (toFloor < 0.05) return { text: toFloor < 0 ? "已跌破" : "危險", level: "danger" };
+  if (toFloor <= 0.15) return { text: "留意", level: "warn" };
+  return { text: "安全", level: "safe" };
+}
+
+/**
+ * The 接股 line: the weakest underlying and how far it is from the floor, and what a maturity today
+ * would deliver (ADR 0094). Without closes, the terms still say where conversion starts.
+ */
+export function conversionLine(view) {
+  const terms = view.terms ?? {};
+  const legs = priceLegs(view);
+  if (!legs) {
+    const strike = terms.strikePct != null ? `轉換價 ${termPct(terms.strikePct)}` : "";
+    const floor = terms.kiBarrierPct != null
+      ? `下限 KI ${termPct(terms.kiBarrierPct)}${terms.kiType ? `（${terms.kiType}）` : ""}`
+      : (terms.strikePct != null ? "無 KI，跌破轉換價即接股" : "");
+    const reason = view.prices?.status === "UNKNOWN" ? UNKNOWN_PRICES[view.prices.reason] ?? "" : "";
+    return { main: "價格資料不足", note: [reason, floor, strike].filter(Boolean).join(" · "), muted: true };
+  }
+  const [worst, second] = byPerformance(legs);
+  const symbol = shortSymbol(worst.underlying);
+  const touched = view.prices.kiTouchedOn;
+  const knockIn = hasKnockIn(terms);
+  const akiType = String(terms.kiType ?? "").trim().toUpperCase() === "AKI";
+  const band = touched && !worst.floorIsStrike ? { text: `${formatShortDate(touched)} 已觸及 KI`, level: "danger" } : floorLevel(worst.toFloor);
+  const main = `最弱 ${symbol}，距下限 ${formatSigned(worst.toFloor)}`;
+  // A maturity today: a knock-in event (always, without a knock-in) and the worst below its strike.
+  const knockedIn = !knockIn || (akiType && touched !== null) || worst.close <= worst.ki;
+  const delivers = knockedIn && worst.strike !== null && worst.close < worst.strike;
+  const today = delivers
+    ? `若今日到期：接 ${symbol} 約 ${(FACE_AMOUNT / worst.strike).toFixed(2)} 股，約當面額 ${formatPct(worst.close / worst.strike * 100, 1)}`
+    : "若今日到期：還本";
+  const parts = [today];
+  if (second) parts.push(`次弱 ${shortSymbol(second.underlying)} 距下限 ${formatSigned(second.toFloor)}`);
+  if (worst.floorIsStrike) parts.push("無 buffer，下限即轉換價");
+  parts.push(staleNote(view));
+  // Old closes read gray (the spec's §6): the numbers stand, the colour does not.
+  if (view.prices.stale) return { main, chip: { text: band.text, level: "" }, note: parts.filter(Boolean).join(" · "), muted: true };
+  return { main, chip: band, note: parts.filter(Boolean).join(" · "), level: band.level === "danger" ? "danger" : "" };
+}
+
+/** The 結果 line of a product that has ended. */
+export function resultLine(view) {
+  const held = view.issueDate && view.endDate ? daysBetween(view.issueDate, view.endDate) : null;
+  const holding = Number.isFinite(held) && held > 0 ? `持有 ${held} 天` : "";
+  const what = {
+    EARLY_REDEEMED: view.earlyTerminationDate ? `${formatDate(view.earlyTerminationDate)} 提前出場` : "已提前出場",
+    MATURED_PRINCIPAL: `${formatDate(view.maturityDate)} 到期還本`,
+    MATURED_CONVERTED: `${formatDate(view.maturityDate)} 到期轉換股票`
+  }[view.outcome] ?? view.outcomeLabel ?? "";
+  return { main: what, note: holding };
+}
+
+/** The 配息 line of a product that has ended: everything it paid, and as a yearly rate. */
+export function paidLine(view) {
+  const coupon = view.coupon ?? {};
+  if (coupon.basis !== "ESTIMATED") return couponLine(view);
+  const main = `共領 ${formatPeriods(coupon.periodsTotal)} 期 ${formatAmount(coupon.totalPct)}（${formatPct(coupon.totalPct)}）`;
+  const held = view.issueDate && view.endDate ? daysBetween(view.issueDate, view.endDate) : null;
+  const yearly = view.outcome !== "MATURED_CONVERTED" && Number.isFinite(held) && held > 0
+    ? `年化約 ${formatPct(coupon.totalPct / held * 365)}`
+    : "";
+  return { main, note: [yearly, `年息 ${termPct(coupon.annualPct)}`].filter(Boolean).join(" · ") };
+}
+
+/** The 接股 line of a product that converted: which stock, how many shares per 10,000, and their value. */
+export function deliveredLine(view) {
+  const conversion = view.conversion ?? {};
+  const stock = conversion.underlying ? shortSymbol(conversion.underlying) : "標的待確認";
+  const shares = typeof conversion.strikePrice === "number" && conversion.strikePrice > 0
+    ? `每 ${FACE_AMOUNT.toLocaleString("en-US")} 約 ${(FACE_AMOUNT / conversion.strikePrice).toFixed(2)} 股`
+    : "";
+  const parts = [];
+  if (typeof conversion.strikePrice === "number") parts.push(`轉換價 ${conversion.strikePrice}`);
+  if (conversion.priceNeedsReview) parts.push("轉換時價格待確認");
+  else if (typeof conversion.valuePct === "number") {
+    parts.push(`轉換時收盤 ${conversion.priceAtConversion}，價值約面額 ${formatPct(conversion.valuePct, 1)}`);
+  }
+  return { main: [stock, shares].filter(Boolean).join(" · "), note: parts.join(" · ") };
 }
 
 /** One sentence on where the product stands, and where its principal went. */
@@ -132,28 +463,127 @@ export function describeCoupon(view, asOf) {
   return `${paid}${total}${next}。`;
 }
 
+/**
+ * The status chips, in order. SOON is 「兩個月內到期」: principal due back from today to two months
+ * ahead. KO_SEEN (ADR 0094): open products the closes show as knocked out, still to be confirmed.
+ */
 export const OUTCOME_FILTERS = Object.freeze([
-  ["", "全部狀態"],
+  ["", "全部"],
   ["ACTIVE", "存續中"],
+  ["KO_SEEN", "收盤已達 KO"],
   ["EARLY", "提前到期"],
   ["MATURED_PRINCIPAL", "到期還本"],
-  ["MATURED_CONVERTED", "到期轉換股票"],
-  ["AWAITING_RESULT", "到期結果確認中"]
+  ["MATURED_CONVERTED", "轉換股票"],
+  ["AWAITING_RESULT", "確認中"],
+  ["SOON", "兩個月內到期"]
 ]);
 
-export function matchesFilter(view, filter) {
+/** Whether a product's principal is still to come back within the window (as the server's isMaturingWithin). */
+export function isMaturingSoon(view, window) {
+  if (!window || !isOpen(view)) return false;
+  return Boolean(view.endDate) && view.endDate >= window.from && view.endDate <= window.to;
+}
+
+export function matchesFilter(view, filter, window = null) {
   if (!filter) return true;
   if (filter === "EARLY") return view.outcome === "EARLY_REDEEMED" || view.outcome === "EARLY_REDEMPTION_SCHEDULED";
+  if (filter === "SOON") return isMaturingSoon(view, window);
+  if (filter === "KO_SEEN") return isKnockOutSeen(view);
   return view.outcome === filter;
 }
 
-export function countOutcomes(views) {
-  const counts = { ACTIVE: 0, EARLY: 0, MATURED_PRINCIPAL: 0, MATURED_CONVERTED: 0, AWAITING_RESULT: 0 };
+/** ADR 0094: an open product whose closes reached its KO, not yet recorded. */
+export function isKnockOutSeen(view) {
+  return view.outcome === "ACTIVE" && view.prices?.status === "KO" && Boolean(view.prices.koDate);
+}
+
+/** Code, issuer or any underlying contains the text (case and width ignored). */
+export function matchesQuery(view, query) {
+  const needle = String(query ?? "").normalize("NFKC").trim().toUpperCase();
+  if (!needle) return true;
+  return [view.productCode, view.issuerDisplayName, view.issuer, ...(view.underlyings ?? [])]
+    .some(value => String(value ?? "").toUpperCase().includes(needle));
+}
+
+export function countOutcomes(views, window = null) {
+  const counts = { ACTIVE: 0, KO_SEEN: 0, EARLY: 0, MATURED_PRINCIPAL: 0, MATURED_CONVERTED: 0, AWAITING_RESULT: 0 };
+  let soon = 0;
   for (const view of views) {
     const key = view.outcome === "EARLY_REDEEMED" || view.outcome === "EARLY_REDEMPTION_SCHEDULED" ? "EARLY" : view.outcome;
     if (key in counts) counts[key] += 1;
+    if (isKnockOutSeen(view)) counts.KO_SEEN += 1;
+    if (window && isMaturingSoon(view, window)) soon += 1;
   }
-  return counts;
+  return window ? { ...counts, SOON: soon } : counts;
+}
+
+/** Still to end, or ended but not settled: listed by its end date, soonest first. */
+const isPending = view => isOpen(view) || view.outcome === "AWAITING_RESULT";
+
+/**
+ * The list order of the spec: products still to end by their end date (early termination, else
+ * maturity), soonest first; then ended ones, most recent first; a missing date last in its part.
+ */
+export function sortForList(views) {
+  return [...views].sort((left, right) => {
+    const pending = isPending(left);
+    if (pending !== isPending(right)) return pending ? -1 : 1;
+    const a = left.endDate ?? null;
+    const b = right.endDate ?? null;
+    if (a === b) return String(left.productCode).localeCompare(String(right.productCode));
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return pending ? a.localeCompare(b) : b.localeCompare(a);
+  });
+}
+
+/** The orders of the sort menu, within each month group (ADR 0094). */
+export const SORT_ORDERS = Object.freeze([
+  ["date", "依到期日"],
+  ["risk", "接股風險高者先"],
+  ["exit", "接近出場者先"]
+]);
+
+/**
+ * A product's place in the risk order: the weakest underlying's distance to the floor, a touched
+ * knock-in first; in the exit order: a KO the closes found first, then the farthest waiting
+ * underlying's distance to its KO price, nearest first. Products without closes go last.
+ */
+export function sortKey(view, order) {
+  if (order === "exit" && isKnockOutSeen(view)) return -Infinity;
+  const legs = view.outcome === "ACTIVE" ? priceLegs(view) : null;
+  if (!legs) return Infinity;
+  if (order === "risk") {
+    const worst = byPerformance(legs)[0];
+    return view.prices.kiTouchedOn && !worst.floorIsStrike ? -1e9 : worst.toFloor;
+  }
+  const memory = Boolean(view.exit?.memory);
+  const waiting = legs.filter(leg => memory ? leg.lockedOn === null : leg.toKo < 0);
+  return waiting.length ? -Math.min(...waiting.map(leg => leg.toKo)) : 0;
+}
+
+/** A month group's products in the chosen order; the date order keeps `sortForList`'s. */
+export function sortGroup(views, order) {
+  if (order !== "risk" && order !== "exit") return views;
+  return views.map(view => ({ view, key: sortKey(view, order) }))
+    .sort((left, right) => left.key - right.key || (left.key === right.key ? 0 : left.key === Infinity ? 1 : -1))
+    .map(item => item.view);
+}
+
+/** Consecutive runs of a `sortForList` list by the month a product ends. */
+export function groupByMonth(views) {
+  const groups = [];
+  for (const view of views) {
+    const date = /^\d{4}-\d{2}/u.exec(String(view.endDate ?? ""))?.[0] ?? null;
+    const open = isPending(view);
+    const label = date
+      ? `${date.slice(0, 4)} 年 ${Number(date.slice(5, 7))} 月${open ? "到期" : "結束"}`
+      : (open ? "到期日未定" : "結束日未定");
+    const last = groups.at(-1);
+    if (last && last.label === label) last.views.push(view);
+    else groups.push({ label, views: [view] });
+  }
+  return groups;
 }
 
 const CSV_COLUMNS = [
@@ -175,7 +605,10 @@ const CSV_COLUMNS = [
   ["已領息期數", view => view.coupon?.basis === "ESTIMATED" ? formatPeriods(view.coupon.periodsPaid) : ""],
   ["已領配息(估)", view => view.coupon?.basis === "ESTIMATED" ? formatPct(view.coupon.paidPct) : ""],
   ["全期配息(估)", view => view.coupon?.basis === "ESTIMATED" ? formatPct(view.coupon.totalPct) : ""],
-  ["下次配息日(估)", view => view.coupon?.nextPaymentDate ? formatDate(view.coupon.nextPaymentDate) : ""]
+  ["下次配息日(估)", view => view.coupon?.nextPaymentDate ? formatDate(view.coupon.nextPaymentDate) : ""],
+  ["收盤判定", view => ({ KO: "已觸發 KO（待確認）", NEAR: "距 KO 不到 0.5%", NONE: "未觸發", UNKNOWN: "無法判斷" })[view.prices?.status] ?? ""],
+  ["收盤 KO 日", view => view.prices?.koDate ? formatDate(view.prices.koDate) : ""],
+  ["收盤資料日", view => view.prices?.asOf ? formatDate(view.prices.asOf) : ""]
 ];
 
 function csvCell(value) {
@@ -193,18 +626,98 @@ export function trackingCsv(views) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The card
+
+function priceText(value, places) {
+  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(places) : "—";
+}
+
+/**
+ * One card as HTML. `escapeHtml` is the page's; `tracked` says whether the card's product is on the
+ * user's list (a product shown from 「含未追蹤商品」 may not be).
+ */
+export function trackingCardHtml(view, { asOf, escapeHtml, tracked = true }) {
+  const e = value => escapeHtml(String(value ?? ""));
+  const line = (label, { main, note, chip, muted, level }) => `<div class="tracking-line${muted ? " is-muted" : ""}${level ? ` is-${level}` : ""}">
+      <dt>${e(label)}</dt><dd><span class="tracking-main">${e(main)}</span>${chip ? ` <span class="tracking-chip${chip.level ? ` is-${chip.level}` : ""}">${e(chip.text)}</span>` : ""}${note ? `<small>${e(note)}</small>` : ""}</dd>
+    </div>`;
+  const open = isOpen(view) || view.outcome === "AWAITING_RESULT";
+  const lines = [];
+  if (view.outcome === "ACTIVE") {
+    const maturity = maturityLine(view, asOf);
+    lines.push(line(maturity.label, maturity), line("配息", couponLine(view)), line("出場", exitLine(view, asOf)), line("接股", conversionLine(view)));
+  } else if (open) {
+    const maturity = maturityLine(view, asOf);
+    lines.push(line(maturity.label, maturity), line("配息", couponLine(view)));
+  } else {
+    lines.push(line("結果", resultLine(view)), line("配息", paidLine(view)));
+    if (view.outcome === "MATURED_CONVERTED") lines.push(line("接股", { ...deliveredLine(view), level: "danger" }));
+  }
+  const symbols = (view.underlyings ?? []).map(shortSymbol).join("、") || "—";
+  const header = [view.issuerDisplayName || view.issuer, view.currency, view.productType].filter(Boolean).join(" · ");
+  return `<article class="backend-rfq-card tracking-card ${open ? "is-open" : "is-ended"}${view.outcome === "MATURED_CONVERTED" ? " is-converted" : ""}">
+    <header><div><strong>${e(view.productCode)}</strong><small>${e(header)}</small></div>
+      <span class="tracking-badge">${e(view.outcomeLabel)}</span></header>
+    <p class="tracking-underlyings">${e(symbols)}</p>
+    <dl class="tracking-lines">${lines.join("")}</dl>
+    ${trackingDetailsHtml(view, { asOf, e, tracked })}
+  </article>`;
+}
+
+function trackingDetailsHtml(view, { asOf, e, tracked }) {
+  const terms = view.terms ?? {};
+  const facts = [
+    ["交易日", formatDate(view.tradeDate)],
+    ["發行日", view.issueDate ? `${formatDate(view.issueDate)}（估）` : "—"],
+    ["最後評價日", formatDate(view.finalValuationDate)],
+    ["到期日", formatDate(view.maturityDate)],
+    ...(view.earlyTerminationDate ? [["提前到期日", formatDate(view.earlyTerminationDate)]] : []),
+    ["天期", terms.tenor || "—"],
+    ["保證配息", terms.guaranteedPeriods == null ? "—" : `${terms.guaranteedPeriods} 期`],
+    ["年息", termPct(view.coupon?.annualPct)],
+    ["轉換價", termPct(terms.strikePct)],
+    ["KO", terms.koBarrierPct == null ? "—" : `${termPct(terms.koBarrierPct)}${terms.koType ? `（${terms.koType}）` : ""}`],
+    ["下限 KI", terms.kiBarrierPct == null ? "無" : `${termPct(terms.kiBarrierPct)}${terms.kiType ? `（${terms.kiType}）` : ""}`]
+  ];
+  const legs = legPrices(view);
+  // ADR 0094: an open product adds the latest close, the distances to KO and to the floor, and the
+  // day each underlying locked (Memory).
+  const priced = view.outcome === "ACTIVE" ? priceLegs(view) : null;
+  const toneOfFloor = toFloor => toFloor < 0.05 ? "is-danger" : toFloor <= 0.15 ? "is-warn" : "";
+  const legRows = legs.map((leg, index) => {
+    const live = priced?.[index];
+    const extra = priced
+      ? `<td>${e(priceText(live.close, 2))}</td><td class="${live.toKo >= -0.03 && live.toKo < 0 ? "is-warn" : ""}">${e(formatSigned(live.toKo))}</td>
+        <td class="${toneOfFloor(live.toFloor)}">${e(formatSigned(live.toFloor))}</td><td class="${live.lockedOn ? "is-locked" : ""}">${e(live.lockedOn ? formatShortDate(live.lockedOn) : "—")}</td>`
+      : "";
+    return `<tr><th scope="row">${e(leg.underlying)}</th><td>${e(priceText(leg.entry, 2))}</td>
+      <td>${e(priceText(leg.strike, 4))}</td><td>${e(priceText(leg.ko, 4))}</td><td>${e(priceText(leg.ki, 4))}</td>${extra}</tr>`;
+  }).join("");
+  const legHead = `<th>標的</th><th>期初價</th><th>轉換價</th><th>KO 價</th><th>KI 價</th>${priced ? "<th>收盤</th><th>距 KO</th><th>距下限</th><th>鎖定日</th>" : ""}`;
+  const pricesNote = priced
+    ? `<p class="tracking-footnote">收盤截至 ${e(formatDate(view.prices.asOf))}；距下限以${priced[0].floorIsStrike ? "轉換價" : "KI 價"}計。收盤價判斷僅供參考，以發行機構通知為準。</p>`
+    : "";
+  const payments = view.couponPayments ?? [];
+  const paymentRows = payments.map(([date, pct], index) => `<tr class="${date <= asOf ? "is-paid" : ""}"><td>${index + 1}</td>
+      <td>${e(formatDate(date))}</td><td>${e(formatAmount(pct))}</td><td>${e(formatPct(pct))}</td><td>${date <= asOf ? "已領" : "未到"}</td></tr>`).join("");
+  const action = tracked
+    ? `<button type="button" class="secondary" data-tracking-remove="${e(view.productCode)}">取消追蹤</button>`
+    : `<button type="button" class="secondary" data-tracking-follow="${e(view.productCode)}">加入追蹤</button>`;
+  return `<details class="tracking-details">
+      <summary>條款與明細</summary>
+      <dl class="tracking-facts">${facts.map(([label, value]) => `<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join("")}</dl>
+      ${legs.length ? `<div class="tracking-table"><table><thead><tr>${legHead}</tr></thead><tbody>${legRows}</tbody></table></div>${pricesNote}` : ""}
+      ${payments.length ? `<div class="tracking-table"><table><thead><tr><th>期</th><th>付款日</th><th>金額</th><th>配息</th><th></th></tr></thead><tbody>${paymentRows}</tbody></table></div>
+      <p class="tracking-footnote">配息依發行日起每月一期估算，金額以面額 ${FACE_AMOUNT.toLocaleString("en-US")} 計；實際以發行機構通知為準。</p>` : ""}
+      <div class="tracking-actions">${action}</div>
+    </details>`;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The dialog
 
-const CARD_STATUS = Object.freeze({
-  ACTIVE: "status-active",
-  EARLY_REDEMPTION_SCHEDULED: "status-completed",
-  EARLY_REDEEMED: "status-completed",
-  MATURED_PRINCIPAL: "status-completed",
-  MATURED_CONVERTED: "status-failed",
-  AWAITING_RESULT: "status-active"
-});
-
 const ADD_CHUNK = 1_000;
+const PAGE = 120;
 
 export function createTrackingController({ request, escapeHtml, win = window }) {
   const doc = win.document;
@@ -216,96 +729,117 @@ export function createTrackingController({ request, escapeHtml, win = window }) 
   const statusText = doc.querySelector("#backendTrackingStatus");
   const summaryBox = doc.querySelector("#backendTrackingSummary");
   const listBox = doc.querySelector("#backendTrackingList");
-  const filterSelect = doc.querySelector("#backendTrackingFilter");
-  const scopeBox = doc.querySelector("#backendTrackingScope");
+  const chipsBox = doc.querySelector("#backendTrackingChips");
+  const searchInput = doc.querySelector("#backendTrackingSearch");
+  const issuerSelect = doc.querySelector("#backendTrackingIssuer");
+  const sortSelect = doc.querySelector("#backendTrackingSort");
+  const allToggle = doc.querySelector("#backendTrackingAll");
+  const allLabel = doc.querySelector("#backendTrackingAllLabel");
   const clearButton = doc.querySelector("#backendTrackingClear");
-  const tabs = [...doc.querySelectorAll("[data-tracking-tab]")];
-  const scopes = [...doc.querySelectorAll("[data-tracking-scope]")];
-  let tab = "mine";
-  let scope = "mine";
-  let data = null;
+  const moreButton = doc.querySelector("#backendTrackingMore");
+  let filter = "";
+  let mine = null;
+  let others = null;
+  let shown = PAGE;
   let busy = false;
-
-  filterSelect.innerHTML = OUTCOME_FILTERS
-    .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`).join("");
 
   function setBusy(value) {
     busy = value;
     for (const element of form.querySelectorAll("button, input")) element.disabled = value;
   }
 
-  function shownViews() {
-    if (!data) return [];
-    return tab === "mine" ? data.products.filter(view => matchesFilter(view, filterSelect.value)) : data.products;
+  /** 「含未追蹤商品」 swaps the list for every product of the catalog due within two months. */
+  const showingAll = () => filter === "SOON" && allToggle.checked && others !== null;
+
+  function source() {
+    if (!mine) return [];
+    return showingAll() ? others.products : mine.products;
   }
 
-  function card(view) {
-    const meta = [
-      `交易日 ${formatDate(view.tradeDate)}`,
-      `最後評價日 ${formatDate(view.finalValuationDate)}`,
-      `到期日 ${formatDate(view.maturityDate)}`
-    ];
-    if (view.earlyTerminationDate) meta.push(`提前到期日 ${formatDate(view.earlyTerminationDate)}`);
-    const removable = tab === "mine" || data?.tracked?.has(view.productCode);
-    return `<article class="backend-rfq-card ${CARD_STATUS[view.outcome] ?? ""}">
-      <header><div><strong>${escapeHtml(view.productCode)}</strong>
-        <small>${escapeHtml([view.issuerDisplayName || view.issuer, view.currency, view.productType].filter(Boolean).join(" · "))}</small></div>
-        <span>${escapeHtml(view.outcomeLabel)}</span></header>
-      <p class="backend-rfq-underlyings">${escapeHtml((view.underlyings ?? []).join("、") || "—")}</p>
-      <div class="backend-rfq-meta">${meta.map(item => `<span>${escapeHtml(item)}</span>`).join("")}</div>
-      <p class="backend-rfq-saved-name">${escapeHtml(describeOutcome(view, data.asOf))}</p>
-      <small>${escapeHtml(describeCoupon(view, data.asOf))}</small>
-      <footer><span></span><div class="backend-rfq-actions">${removable
-        ? `<button type="button" class="secondary" data-tracking-remove="${escapeHtml(view.productCode)}">取消追蹤</button>`
-        : `<button type="button" class="secondary" data-tracking-follow="${escapeHtml(view.productCode)}">加入追蹤</button>`}</div></footer>
-    </article>`;
+  function shownViews() {
+    const issuer = issuerSelect.value;
+    return sortForList(source().filter(view => (showingAll() || matchesFilter(view, filter, mine.window))
+      && matchesQuery(view, searchInput.value)
+      && (!issuer || (view.issuerDisplayName || view.issuer) === issuer)));
+  }
+
+  function renderChips() {
+    const counts = countOutcomes(mine?.products ?? [], mine?.window ?? null);
+    const total = mine?.products.length ?? 0;
+    chipsBox.innerHTML = OUTCOME_FILTERS
+      .filter(([value]) => value !== "AWAITING_RESULT" || counts.AWAITING_RESULT || filter === value)
+      .map(([value, label]) => {
+        const count = value ? counts[value] ?? 0 : total;
+        return `<button type="button" data-tracking-filter="${value}" aria-pressed="${filter === value}">${escapeHtml(label)} <span>${count}</span></button>`;
+      }).join("");
+  }
+
+  function renderIssuers() {
+    const current = issuerSelect.value;
+    const issuers = [...new Set(source().map(view => view.issuerDisplayName || view.issuer).filter(Boolean))].sort();
+    issuerSelect.innerHTML = `<option value="">全部發行機構</option>${issuers
+      .map(issuer => `<option value="${escapeHtml(issuer)}">${escapeHtml(issuer)}</option>`).join("")}`;
+    issuerSelect.value = issuers.includes(current) ? current : "";
   }
 
   function render() {
-    tabs.forEach(button => button.setAttribute("aria-selected", String(button.dataset.trackingTab === tab)));
-    scopes.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.trackingScope === scope)));
-    // style, not the hidden attribute: .backend-results-view sets its own display, which wins over [hidden].
-    scopeBox.style.display = tab === "maturing" ? "" : "none";
-    filterSelect.style.display = tab === "mine" ? "" : "none";
-    clearButton.hidden = tab !== "mine" || !data?.products.length;
-    if (!data) { listBox.innerHTML = ""; summaryBox.textContent = ""; return; }
+    allLabel.hidden = filter !== "SOON";
+    clearButton.hidden = !mine?.products.length;
+    renderChips();
+    if (!mine) { listBox.innerHTML = ""; summaryBox.textContent = ""; moreButton.hidden = true; return; }
+    renderIssuers();
     const views = shownViews();
-    if (tab === "mine") {
-      const counts = countOutcomes(data.products);
-      summaryBox.textContent = data.products.length
-        ? `共追蹤 ${data.products.length} 檔：存續中 ${counts.ACTIVE}、提前到期 ${counts.EARLY}、到期還本 ${counts.MATURED_PRINCIPAL}、到期轉換股票 ${counts.MATURED_CONVERTED}${counts.AWAITING_RESULT ? `、確認中 ${counts.AWAITING_RESULT}` : ""}。資料日期 ${formatDate(data.asOf)}。`
-        : "";
-    } else {
-      summaryBox.textContent = `${formatDate(data.window.from)} 至 ${formatDate(data.window.to)} 返還本金的商品${scope === "all" ? "（全部商品）" : "（我的追蹤）"}：${views.length} 檔。`;
+    const window = mine.window;
+    const scope = showingAll()
+      ? `${formatDate(window.from)} 至 ${formatDate(window.to)} 返還本金的全部商品 ${views.length} 檔`
+      : `顯示 ${views.length} 檔`;
+    const pricedAsOf = views.map(view => view.prices?.asOf).filter(Boolean).sort().at(-1);
+    const prices = pricedAsOf
+      ? `美股收盤截至 ${formatDate(pricedAsOf)}，日股收盤無法自動取得。`
+      : "每日收盤價尚未更新，距 KO 與距下限暫不顯示。";
+    summaryBox.textContent = mine.products.length || showingAll()
+      ? `${scope}。資料日期 ${formatDate(mine.asOf)}；金額以面額 ${FACE_AMOUNT.toLocaleString("en-US")} 計。${prices}`
+      : "";
+    if (!views.length) {
+      const empty = !mine.products.length && !showingAll()
+        ? "還沒有追蹤任何商品。輸入商品代號，或匯入商品 CSV 就能開始。"
+        : filter === "SOON" ? "未來兩個月沒有到期的商品。" : "沒有符合篩選的商品。";
+      listBox.innerHTML = `<p class="backend-rfq-empty">${escapeHtml(empty)}</p>`;
+      moreButton.hidden = true;
+      return;
     }
-    const empty = tab === "mine"
-      ? (data.products.length ? "沒有符合篩選的商品。" : "還沒有追蹤任何商品。輸入商品代號，或匯入商品 CSV 就能開始。")
-      : "未來兩個月沒有到期的商品。";
-    listBox.innerHTML = views.length ? views.map(card).join("") : `<p class="backend-rfq-empty">${escapeHtml(empty)}</p>`;
-    if (tab === "mine" && data.missingCodes?.length) {
-      statusText.textContent = `下列代號已不在商品目錄中：${data.missingCodes.join("、")}。`;
+    // Groups of the whole filtered list, so a heading counts its month even before 「顯示更多」.
+    let budget = shown;
+    const html = [];
+    for (const group of groupByMonth(views)) {
+      if (budget <= 0) break;
+      const cards = sortGroup(group.views, sortSelect.value).slice(0, budget);
+      budget -= cards.length;
+      html.push(`<h3 class="tracking-group">${escapeHtml(group.label)}<span>${group.views.length} 檔</span></h3>${cards
+        .map(view => trackingCardHtml(view, { asOf: mine.asOf, escapeHtml, tracked: mine.tracked.has(view.productCode) })).join("")}`);
     }
+    listBox.innerHTML = html.join("");
+    moreButton.hidden = views.length <= shown;
+    moreButton.textContent = `顯示更多（還有 ${views.length - shown} 檔）`;
+    if (mine.missingCodes?.length) statusText.textContent = `下列代號已不在商品目錄中：${mine.missingCodes.join("、")}。`;
   }
 
   async function load() {
     errorText.textContent = "";
     listBox.innerHTML = `<p class="backend-rfq-empty">載入中…</p>`;
     try {
-      const mine = await request("/lifecycle/watchlist");
-      if (tab === "mine") {
-        data = { ...mine, tracked: new Set(mine.products.map(view => view.productCode)) };
-      } else {
-        const maturing = await request(`/lifecycle/maturing?scope=${scope}`);
-        data = { ...maturing, tracked: new Set(mine.products.map(view => view.productCode)) };
-      }
+      const list = await request("/lifecycle/watchlist");
+      mine = { ...list, tracked: new Set(list.products.map(view => view.productCode)) };
+      others = null;
+      if (filter === "SOON" && allToggle.checked) others = await request("/lifecycle/maturing?scope=all");
     } catch (error) {
-      data = null;
+      mine = null;
       errorText.textContent = error instanceof Error ? error.message : "無法載入商品追蹤。";
     }
     render();
   }
 
-  async function addCodes(codes, source) {
+  async function addCodes(codes, sourceName) {
     if (!codes.length) { errorText.textContent = "請輸入至少一個商品代號。"; return; }
     errorText.textContent = "";
     statusText.textContent = `正在加入 ${codes.length} 個代號…`;
@@ -323,16 +857,15 @@ export function createTrackingController({ request, escapeHtml, win = window }) 
         totals.unknown.push(...result.unknown);
         totals.invalid.push(...result.invalid);
       }
-      const parts = [`${source}：新加入 ${totals.added} 檔`];
+      const parts = [`${sourceName}：新加入 ${totals.added} 檔`];
       if (totals.alreadyTracked) parts.push(`${totals.alreadyTracked} 檔原本就在清單`);
       if (totals.unknown.length) {
-        const shown = totals.unknown.slice(0, 20).join("、");
-        parts.push(`查無此代號 ${totals.unknown.length} 個（${shown}${totals.unknown.length > 20 ? "…" : ""}）`);
+        const listed = totals.unknown.slice(0, 20).join("、");
+        parts.push(`查無此代號 ${totals.unknown.length} 個（${listed}${totals.unknown.length > 20 ? "…" : ""}）`);
       }
       if (totals.invalid.length) parts.push(`格式不符 ${totals.invalid.length} 個`);
       statusText.textContent = `${parts.join("，")}。`;
-      if (source === "輸入") input.value = "";
-      tab = "mine";
+      if (sourceName === "輸入") input.value = "";
       await load();
     } catch (error) {
       statusText.textContent = "";
@@ -374,20 +907,26 @@ export function createTrackingController({ request, escapeHtml, win = window }) 
     const follow = event.target.closest?.("[data-tracking-follow]");
     if (follow) void addCodes([follow.dataset.trackingFollow], "加入");
   });
-  tabs.forEach(button => button.addEventListener("click", () => {
-    if (tab === button.dataset.trackingTab) return;
-    tab = button.dataset.trackingTab;
+  chipsBox.addEventListener("click", event => {
+    const chip = event.target.closest?.("[data-tracking-filter]");
+    if (!chip || chip.dataset.trackingFilter === filter) return;
+    filter = chip.dataset.trackingFilter;
+    shown = PAGE;
     statusText.textContent = "";
-    void load();
-  }));
-  scopes.forEach(button => button.addEventListener("click", () => {
-    if (scope === button.dataset.trackingScope) return;
-    scope = button.dataset.trackingScope;
-    void load();
-  }));
-  filterSelect.addEventListener("change", render);
+    if (filter === "SOON" && allToggle.checked && others === null) void load();
+    else render();
+  });
+  allToggle.addEventListener("change", () => {
+    shown = PAGE;
+    if (allToggle.checked && others === null) void load();
+    else render();
+  });
+  searchInput.addEventListener("input", () => { shown = PAGE; render(); });
+  issuerSelect.addEventListener("change", () => { shown = PAGE; render(); });
+  sortSelect.addEventListener("change", () => render());
+  moreButton.addEventListener("click", () => { shown += PAGE; render(); });
   clearButton.addEventListener("click", () => {
-    void removeCodes({ all: true }, `確定要清空追蹤清單（共 ${data?.products.length ?? 0} 檔）？商品本身不受影響，之後可以再加入。`);
+    void removeCodes({ all: true }, `確定要清空追蹤清單（共 ${mine?.products.length ?? 0} 檔）？商品本身不受影響，之後可以再加入。`);
   });
   doc.querySelector("#backendTrackingDownload").addEventListener("click", () => {
     const views = shownViews();
@@ -395,7 +934,7 @@ export function createTrackingController({ request, escapeHtml, win = window }) 
     const blob = new Blob([trackingCsv(views)], { type: "text/csv;charset=utf-8" });
     const link = doc.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `${tab === "mine" ? "my-products" : `maturing-${scope}`}-${data.asOf}.csv`;
+    link.download = `${showingAll() ? "maturing-all" : "my-products"}-${mine.asOf}.csv`;
     doc.body.append(link);
     link.click();
     link.remove();

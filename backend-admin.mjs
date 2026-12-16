@@ -20,14 +20,15 @@ function csvField(value) {
 }
 
 export function convertedProductsCsv(products) {
-  const header = ["交易日", "最後評價日", "到期日", "提前到期日", "狀態", "轉換標的", "轉換價", "發行機構", "商品代號",
+  const header = ["交易日", "最後評價日", "到期日", "提前到期日", "狀態", "轉換標的", "轉換價", "轉換時收盤價", "發行機構", "商品代號",
     "Product", "Currency", "Guaranteed Periods (m)",
     ...[1, 2, 3, 4, 5].flatMap(index => [`BBG Code ${index}`, `期初進場價 ${index}`]),
     "Strike (%)", "KO Type", "KO Barrier (%)", "Coupon p.a. (%)", "NotePrice (%)", "Tenor", "Barrier Type",
     "KI Barrier (%)", "Observation Frequency"];
   const rows = (products || []).map(product => [
     product.tradeDate, product.finalValuationDate, product.maturityDate, product.earlyTerminationDate, product.status,
-    product.conversionUnderlying, product.conversionStrikePrice, product.issuerDisplayName || product.issuer,
+    product.conversionUnderlying, product.conversionStrikePrice, product.conversionPriceAtConversion,
+    product.issuerDisplayName || product.issuer,
     product.productCode, product.productType, product.currency, product.guaranteedPeriodsMonths,
     ...[0, 1, 2, 3, 4].flatMap(index => {
       const item = (product.underlyings || [])[index];
@@ -277,6 +278,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   let lifecycleHealthData = null;
   let lifecycleFinals = null;
   let lifecycleEarlyChecks = null;
+  let lifecycleKoWatch = null;
   // 債轉股 reuses this dialog: the same columns, only products recorded as S, plus 轉換標的.
   let lifecycleConvertedMode = false;
 
@@ -303,7 +305,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       <p>期初價：完成 ${prices.AVAILABLE || 0}｜待查 ${prices.PENDING || 0}｜暫無資料 ${prices.UNAVAILABLE || 0}</p>
       ${parserErrors ? `<p>解析錯誤：${parserErrors}</p>` : ""}
       <small>收件地址 ${escapeHtml(health.inboundAddress)}｜更新 ${escapeHtml(formatDateTime(health.generatedAt))}</small>
-    </article>${renderManualReviews(health.manualReviews || [])}${renderFinalValuations(lifecycleFinals)}${renderEarlyTerminationChecks(lifecycleEarlyChecks)}`;
+    </article>${renderManualReviews(health.manualReviews || [])}${renderFinalValuations(lifecycleFinals)}${renderKoWatch(lifecycleKoWatch)}${renderEarlyTerminationChecks(lifecycleEarlyChecks)}`;
     lifecycleHealthData = health;
   }
 
@@ -315,6 +317,100 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   async function refreshEarlyTerminationChecks() {
     lifecycleEarlyChecks = await request("/admin/lifecycle/early-termination-checks");
     if (lifecycleHealthData) renderLifecycleHealth(lifecycleHealthData);
+  }
+
+  // ADR 0094: open products whose stored closes reached the KO, still without an early termination.
+  async function refreshKoWatch() {
+    lifecycleKoWatch = await request("/admin/lifecycle/ko-watch");
+    if (lifecycleHealthData) renderLifecycleHealth(lifecycleHealthData);
+  }
+
+  const KO_WATCH_REASONS = {
+    NO_CLOSES: "缺收盤價（日股或抓取失敗）", SPLIT_SUSPECTED: "期初價疑似未經分割調整", ENTRY: "缺期初價",
+    TERMS: "缺 KO 條件", STEP_DOWN: "KO 逐期遞減", CALENDAR: "收盤日不足"
+  };
+
+  function koWatchLegs(item) {
+    return (item.legs || []).map(leg => {
+      const ko = Number.isFinite(leg.entry) && Number.isFinite(item.koBarrierPct) ? leg.entry * item.koBarrierPct / 100 : null;
+      const distance = ko && Number.isFinite(leg.close) ? `${((leg.close / ko - 1) * 100).toFixed(1)}%` : "—";
+      return `${escapeHtml(leg.underlying)} ${escapeHtml(leg.close ?? "—")}（距 KO ${escapeHtml(distance)}${leg.lockedOn ? `，${escapeHtml(leg.lockedOn)} 鎖定` : ""}）`;
+    }).join("<br>");
+  }
+
+  function koWatchRow(item, actionable) {
+    const code = escapeHtml(item.productCode);
+    const period = item.coupon ? `第 ${escapeHtml(item.coupon.period)} 期 ${escapeHtml(item.coupon.n)}/${escapeHtml(item.coupon.N)}` : "";
+    const tight = item.safeKoDate && item.safeKoDate !== item.koDate
+      ? `<br><small>距 KO 價 0.5% 內；確定達標日 ${escapeHtml(item.safeKoDate)}</small>`
+      : (!item.safeKoDate && item.status === "KO" ? "<br><small>收盤距 KO 價不到 0.5%，請核對條款書</small>" : "");
+    const actions = actionable ? `<td><div class="backend-registration-actions">
+        <input type="text" inputmode="numeric" data-kw-date aria-label="${code} 提前到期日" placeholder="提前到期日 2026/11/02" value="${escapeHtml(item.suggestedEarlyTerminationDate || "")}">
+        <button type="button" class="secondary" data-kw-product="${code}" data-kw-action="ACCEPT">記錄提前到期</button>
+        <button type="button" class="secondary" data-kw-product="${code}" data-kw-action="DISMISS">不採用</button>
+      </div></td>` : "";
+    return `<tr>
+      <td><strong>${code}</strong><br><small>${escapeHtml(item.issuer || "")}｜KO ${escapeHtml(formatPercent(item.koBarrierPct))} ${escapeHtml(item.koObservationType || "")}</small></td>
+      <td>${escapeHtml(item.koDate || "—")}${tight}${period ? `<br><small>${period}</small>` : ""}</td>
+      <td>${escapeHtml(item.suggestedEarlyTerminationDate || "—")}</td>
+      <td><small>${koWatchLegs(item)}</small></td>
+      ${actions}
+    </tr>`;
+  }
+
+  function renderKoWatch(watch) {
+    if (!watch) return "";
+    const counts = watch.counts || {};
+    const knocked = watch.knockedOut || [];
+    const near = watch.near || [];
+    const store = watch.store || {};
+    const reasons = Object.entries(watch.unknownReasons || {})
+      .map(([reason, count]) => `${KO_WATCH_REASONS[reason] || reason} ${count}`).join("、");
+    const summary = [
+      `已觸發 ${counts.KO || 0}`, `距 KO 0.5% 內 ${counts.NEAR || 0}`, `未觸發 ${counts.NONE || 0}`,
+      `無法判斷 ${counts.UNKNOWN || 0}${reasons ? `（${reasons}）` : ""}`
+    ].join("｜");
+    const storeText = store.listings
+      ? `收盤資料 ${store.listings} 檔美股，最新 ${store.latest || "—"}，最舊 ${store.oldest || "—"}${store.errors ? `，抓取失敗 ${store.errors} 檔` : ""}${store.fetchedAt ? `；更新 ${formatDateTime(store.fetchedAt)}` : ""}`
+      : "收盤資料尚未建立（每天台北 07:20–09:39 更新）";
+    const head = "<thead><tr><th>商品</th><th>收盤 KO 日</th><th>建議提前到期日</th><th>各標的收盤</th>";
+    const nearBlock = near.length ? `<details>
+      <summary>距 KO 價 0.5% 內（${near.length} 檔，僅供參考）</summary>
+      <div class="backend-accounts-list"><table>${head}</tr></thead><tbody>${near.map(item => koWatchRow(item, false)).join("")}</tbody></table></div>
+    </details>` : "";
+    return `<details class="backend-lifecycle-reviews" ${knocked.length ? "open" : ""}>
+      <summary>收盤價已達 KO（尚未記錄提前到期 ${knocked.length} 檔）</summary>
+      <p><small>系統每天以美股收盤價檢查存續商品是否已觸發 KO；只列出、不自動修改，請依發行機構通知「記錄提前到期」或「不採用」。${escapeHtml(summary)}。${escapeHtml(storeText)}。</small></p>
+      ${knocked.length ? `<div class="backend-accounts-list"><table>${head}<th>處理</th></tr></thead><tbody>${knocked.map(item => koWatchRow(item, true)).join("")}</tbody></table></div>` : ""}
+      ${nearBlock}
+    </details>`;
+  }
+
+  async function resolveKoWatch(button) {
+    const productCode = button.dataset.kwProduct;
+    const action = button.dataset.kwAction;
+    const date = button.closest("tr")?.querySelector("input[data-kw-date]")?.value.trim() || "";
+    if (action === "ACCEPT" && !date) {
+      adminLifecycleError.textContent = `請先填 ${productCode} 的提前到期日。`;
+      return;
+    }
+    const question = action === "ACCEPT"
+      ? `確定記錄 ${productCode} 已 KO，提前到期日 ${date}？商品會改為已提前到期。`
+      : `確定不採用 ${productCode} 這次的收盤 KO？同一個 KO 日之後不再列出。`;
+    if (!window.confirm(question)) return;
+    button.disabled = true;
+    adminLifecycleError.textContent = "";
+    try {
+      await request("/admin/lifecycle/ko-watch/resolve", {
+        method: "POST",
+        body: JSON.stringify(action === "ACCEPT" ? { productCode, action, earlyTerminationDate: date } : { productCode, action })
+      });
+      await refreshKoWatch();
+      if (action === "ACCEPT") void loadLifecycleProducts(true).catch(error => { adminLifecycleError.textContent = error.message; });
+    } catch (error) {
+      adminLifecycleError.textContent = error.message;
+      button.disabled = false;
+    }
   }
 
   function earlyTerminationRow(item) {
@@ -530,7 +626,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       return `<button type="button" class="secondary" data-lifecycle-date-field="${escapeHtml(field)}" data-lifecycle-date-product="${escapeHtml(product.productCode)}" data-lifecycle-date-trade="${escapeHtml(product.tradeDate)}">待補・輸入</button>`;
     };
     adminLifecycleList.innerHTML = `<table class="backend-lifecycle-table"><thead><tr>
-      <th>交易日</th><th>最後評價日</th><th>到期日</th><th>提前到期日</th><th>狀態</th>${lifecycleConvertedMode ? "<th>轉換標的</th><th>轉換價</th>" : ""}<th>發行機構</th>
+      <th>交易日</th><th>最後評價日</th><th>到期日</th><th>提前到期日</th><th>狀態</th>${lifecycleConvertedMode ? "<th>轉換標的</th><th>轉換價</th><th>轉換時收盤價</th>" : ""}<th>發行機構</th>
       <th>商品代號</th><th>Product</th><th>Currency</th><th>Guaranteed Periods (m)</th>
       <th>BBG Code 1</th><th>期初進場價 1</th><th>BBG Code 2</th><th>期初進場價 2</th>
       <th>BBG Code 3</th><th>期初進場價 3</th><th>BBG Code 4</th><th>期初進場價 4</th>
@@ -542,7 +638,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       <td>${dateCell(product, "finalValuationDate")}</td><td>${dateCell(product, "maturityDate")}</td>
       <td>${escapeHtml(product.earlyTerminationDate || "—")}</td>
       <td><span class="backend-lifecycle-status backend-lifecycle-status-${product.status === "expire" ? "expire" : "current"}">${escapeHtml(product.status)}</span></td>
-      ${lifecycleConvertedMode ? `<td><strong>${escapeHtml(product.conversionUnderlying || "—")}</strong></td><td>${escapeHtml(product.conversionStrikePrice || "—")}</td>` : ""}
+      ${lifecycleConvertedMode ? `<td><strong>${escapeHtml(product.conversionUnderlying || "—")}</strong></td><td>${escapeHtml(product.conversionStrikePrice || "—")}</td><td>${escapeHtml(product.conversionPriceAtConversion || "—")}</td>` : ""}
       <td><strong>${escapeHtml(product.issuerDisplayName || product.issuer)}</strong></td>
       <td><strong>${escapeHtml(product.productCode)}</strong></td>
       <td>${escapeHtml(product.productType)}</td><td>${escapeHtml(product.currency)}</td>
@@ -636,7 +732,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     adminLifecycleImport.hidden = true;
     adminLifecycleReprocess.hidden = true;
     clearLifecycleImport();
-    adminLifecycleNote.textContent = "到期轉換為股票（S）的商品，欄位與商品資料一覽相同，另列轉換標的與轉換價（期初價 × Strike %）；可依目前篩選下載 CSV。結果來自成交／到期郵件、CSV 上傳或期末評價自動判定。";
+    adminLifecycleNote.textContent = "到期轉換為股票（S）的商品，欄位與商品資料一覽相同，另列轉換標的、轉換價（期初價 × Strike %）與轉換時收盤價（轉換標的在最後評價日的收盤）；可依目前篩選下載 CSV。結果來自成交／到期郵件、CSV 上傳或期末評價自動判定。";
     adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">正在載入債轉股商品…</p>";
     adminLifecycleLoadMore.hidden = true;
     if (!adminLifecycleDialog.open) adminLifecycleDialog.showModal();
@@ -657,6 +753,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     lifecycleHealthData = null;
     lifecycleFinals = null;
     lifecycleEarlyChecks = null;
+    lifecycleKoWatch = null;
     adminLifecycleHealth.hidden = !support;
     adminLifecycleExport.hidden = !support;
     adminLifecycleImport.hidden = !support;
@@ -680,6 +777,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     // The judgement list is a separate request so a failure there never hides the products.
     if (support) {
       await refreshFinalValuations().catch(error => { adminLifecycleError.textContent = error.message; });
+      await refreshKoWatch().catch(error => { adminLifecycleError.textContent = error.message; });
       await refreshEarlyTerminationChecks().catch(error => { adminLifecycleError.textContent = error.message; });
     }
   }
@@ -1501,6 +1599,11 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     const earlyButton = event.target.closest("button[data-et-action]");
     if (earlyButton) {
       await resolveEarlyTerminationCheck(earlyButton);
+      return;
+    }
+    const watchButton = event.target.closest("button[data-kw-action]");
+    if (watchButton) {
+      await resolveKoWatch(watchButton);
       return;
     }
     const button = event.target.closest("button[data-review-id]");

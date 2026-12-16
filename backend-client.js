@@ -163,28 +163,28 @@
           <div><p class="eyebrow">MY PRODUCTS</p><h2>我的商品追蹤</h2></div>
           <button id="closeBackendTracking" type="button" class="secondary">關閉</button>
         </div>
-        <p class="backend-archive-note">輸入商品代號，或匯入含「商品代號」欄的 CSV（例如商品一覽匯出檔），就能開始追蹤。提前到期、到期還本或轉換股票的結果由系統統一維護，不需要自己更新。已領配息依發行日起每月一期估算，實際以發行機構通知為準。</p>
-        <form id="backendTrackingAdd" class="backend-account-lookup">
+        <form id="backendTrackingAdd" class="backend-account-lookup tracking-toolbar">
           <label for="backendTrackingCodes">商品代號</label>
-          <input id="backendTrackingCodes" style="flex:1 1 260px;width:auto" placeholder="例如 PXXX，可一次貼上多個，以空白或逗號分隔" autocomplete="off" autocapitalize="characters">
+          <input id="backendTrackingCodes" placeholder="例如 PXXX，可一次貼上多個" autocomplete="off" autocapitalize="characters">
           <button type="submit" class="primary">開始追蹤</button>
           <button id="backendTrackingImport" type="button" class="secondary">匯入 CSV</button>
           <input id="backendTrackingFile" type="file" accept=".csv,text/csv" hidden>
         </form>
-        <div class="backend-rfq-tabs" role="tablist" aria-label="商品追蹤檢視" style="grid-template-columns:repeat(2,1fr)">
-          <button type="button" class="secondary" data-tracking-tab="mine" aria-selected="true">我的追蹤</button>
-          <button type="button" class="secondary" data-tracking-tab="maturing" aria-selected="false">未來兩個月到期</button>
-        </div>
-        <div class="backend-registration-actions" style="align-items:center">
-          <select id="backendTrackingFilter" aria-label="依狀態篩選" style="min-height:40px;padding:6px 10px;border:1px solid var(--separator-solid);border-radius:var(--r-control);background:var(--bg-elevated);color:var(--label);font:inherit"></select>
-          <div id="backendTrackingScope" class="backend-results-view" role="group" aria-label="到期清單範圍" hidden><button type="button" data-tracking-scope="mine" aria-pressed="true">我的追蹤</button><button type="button" data-tracking-scope="all" aria-pressed="false">全部商品</button></div>
+        <p class="backend-archive-note tracking-hint">結果由系統統一維護；配息依發行日起每月一期估算，距 KO 與距下限依每日收盤價（美股，台北早上更新），實際以發行機構通知為準。點卡片的「條款與明細」看完整條款。</p>
+        <div id="backendTrackingChips" class="tracking-chips" role="group" aria-label="依狀態篩選"></div>
+        <div class="tracking-tools">
+          <input id="backendTrackingSearch" type="search" placeholder="搜尋代號、標的或發行機構" aria-label="搜尋代號、標的或發行機構" autocomplete="off">
+          <select id="backendTrackingIssuer" aria-label="依發行機構篩選"><option value="">全部發行機構</option></select>
+          <select id="backendTrackingSort" aria-label="同月份內的排序"><option value="date">依到期日</option><option value="risk">接股風險高者先</option><option value="exit">接近出場者先</option></select>
+          <label id="backendTrackingAllLabel" class="tracking-toggle" hidden><input id="backendTrackingAll" type="checkbox">含未追蹤商品</label>
           <button id="backendTrackingDownload" type="button" class="secondary">下載清單 CSV</button>
           <button id="backendTrackingClear" type="button" class="secondary" hidden>清空追蹤</button>
         </div>
         <p id="backendTrackingError" class="backend-error" role="alert" style="min-height:0;margin:8px 0 0"></p>
         <p id="backendTrackingStatus" class="backend-admin-status" role="status" style="min-height:0;margin:4px 0 0"></p>
         <p id="backendTrackingSummary" class="backend-archive-note" style="margin:8px 0 12px"></p>
-        <div id="backendTrackingList" class="backend-rfq-history-list" aria-live="polite"></div>
+        <div id="backendTrackingList" class="backend-rfq-history-list tracking-list" aria-live="polite"></div>
+        <button id="backendTrackingMore" type="button" class="secondary backend-rfq-load-more" hidden>顯示更多</button>
       </section>
     </dialog>
     <dialog id="backendOutboundArchive" class="backend-dialog backend-archive-dialog">
@@ -589,7 +589,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=et-check-v1")
+      adminControllerPromise = import("./backend-admin.mjs?v=daily-closes-v1")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,
@@ -2187,7 +2187,7 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
   // reads the central lifecycle record, so the user keeps only a list of product codes.
   function openTracking() {
     if (!trackingControllerPromise) {
-      trackingControllerPromise = import("./backend-tracking.mjs?v=my-products-v1")
+      trackingControllerPromise = import("./backend-tracking.mjs?v=daily-closes-v1")
         .then(({ createTrackingController }) => createTrackingController({ request, escapeHtml }))
         .catch(error => {
           trackingControllerPromise = null;
