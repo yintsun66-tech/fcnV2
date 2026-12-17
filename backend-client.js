@@ -589,7 +589,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=daily-closes-v1")
+      adminControllerPromise = import("./backend-admin.mjs?v=converted-prev-close-v1")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,
