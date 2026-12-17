@@ -243,10 +243,79 @@ export function maturityLine(view, asOf) {
   };
 }
 
+const ACCRUAL_MISSING = Object.freeze({
+  NO_CLOSES: "日股收盤價無法自動取得，計息天數無法計算",
+  PENDING: "計息天數將於每日收盤檢查後顯示",
+  NO_RECORD: "系統沒有該期間的收盤紀錄",
+  SPLIT_SUSPECTED: "期初價與交易日收盤相差超過 15%，計息天數暫不計算",
+  ENTRY: "缺期初價，計息天數無法計算"
+});
+
+function accrualMissingText(coupon) {
+  return coupon.missingReason ? ACCRUAL_MISSING[coupon.missingReason] ?? "計息天數無法計算" : "";
+}
+
+/** ADR 0095: the payment row of a date, with what decided it (保證, n/N 天, 計息中). */
+function paymentNote(view, date) {
+  return (view.couponPayments ?? []).find(row => row[0] === date)?.[2] ?? "";
+}
+
+/** ADR 0095: whether every underlying's latest close is at or above its strike, the coupon barrier. */
+function latestDayAccrues(view) {
+  const legs = priceLegs(view);
+  if (!legs || view.prices.stale || legs.some(leg => leg.strike === null)) return null;
+  return legs.every(leg => leg.close >= leg.strike);
+}
+
+function paidText(coupon) {
+  if (!(coupon.periodsPaid > 0)) return "尚未領息";
+  return coupon.paidPct === null
+    ? `已領 ${coupon.periodsPaid} 期（部分金額未計）`
+    : `已領 ${formatPeriods(coupon.periodsPaid)} 期共 ${formatAmount(coupon.paidPct)}（${formatPct(coupon.paidPct)}）`;
+}
+
+/**
+ * ADR 0095: the 配息 line of an open daily-accrual product: the running period's coupon days so far
+ * and what they already pay, or the next payment when it is decided before that.
+ */
+export function accrualCouponLine(view) {
+  const coupon = view.coupon;
+  const annual = `年息 ${termPct(coupon.annualPct)}`;
+  const current = coupon.current;
+  const nextDecided = coupon.nextPaymentDate && coupon.nextPaymentPct !== null;
+  if (current && !(nextDecided && coupon.nextPaymentDate < current.paymentDate)) {
+    const parts = [
+      `已過 ${current.counted}/${current.N} 天${current.counted > current.n ? `，${current.counted - current.n} 天未達轉換價` : ""}`,
+      `${formatShortDate(current.paymentDate)} 付，全期達標最多 ${formatAmount(current.maxPct)}`
+    ];
+    if (current.omitted) parts.push(`缺 ${current.omitted} 天收盤（不計）`);
+    if (current.near) parts.push(`${current.near} 天距轉換價不到 0.5%`);
+    parts.push(paidText(coupon), annual, staleNote(view));
+    const accrues = latestDayAccrues(view);
+    return {
+      main: `本期已累積 ${formatAmount(current.minPct)}（${current.n}/${current.N} 天）`,
+      chip: accrues === null ? null : accrues ? { text: "最新一日計息", level: "safe" } : { text: "最新一日未計息", level: "warn" },
+      note: parts.filter(Boolean).join(" · ")
+    };
+  }
+  if (!coupon.nextPaymentDate) return { main: "已無未付配息", note: [paidText(coupon), annual].join(" · ") };
+  const note = paymentNote(view, coupon.nextPaymentDate);
+  const main = nextDecided
+    ? `下次 ${formatShortDate(coupon.nextPaymentDate)} 領 ${formatAmount(coupon.nextPaymentPct)}（${formatPct(coupon.nextPaymentPct)}）`
+    : `下次 ${formatShortDate(coupon.nextPaymentDate)} 配息，金額依每日計息`;
+  const parts = [];
+  if (note === "保證") parts.push(`保證配息，第 ${coupon.guaranteedPeriods + 1} 期起每日計息`);
+  else if (note) parts.push(`計息 ${note}`);
+  if (current) parts.push(`本期已累積 ${formatAmount(current.minPct)}（${current.n}/${current.N} 天）`);
+  parts.push(accrualMissingText(coupon), paidText(coupon), annual);
+  return { main, note: parts.filter(Boolean).join(" · ") };
+}
+
 /** The 配息 line: the next coupon of an open product. */
 export function couponLine(view) {
   const coupon = view.coupon ?? {};
   const annual = typeof coupon.annualPct === "number" ? `年息 ${termPct(coupon.annualPct)}` : "";
+  if (coupon.basis === "ACCRUAL") return accrualCouponLine(view);
   if (coupon.basis === "CONDITIONAL") {
     return { main: "依每日計息條件配息", note: [annual, "系統不估算"].filter(Boolean).join(" · ") };
   }
@@ -268,7 +337,14 @@ function koTermsText(view) {
 }
 
 function accrualText(knocked) {
-  return knocked.n != null && knocked.N ? `本金＋配息 ${knocked.n}/${knocked.N}` : "本金＋當期配息";
+  if (knocked.n != null && knocked.N) return knocked.atLeast ? `本金＋已累積 ${knocked.n}/${knocked.N} 天配息` : `本金＋配息 ${knocked.n}/${knocked.N}`;
+  return "本金＋當期配息";
+}
+
+/** 領回 and what a KO pays: principal and the KO period's coupon; a daily accrual's days so far are a floor (ADR 0095). */
+function knockOutPays(knocked) {
+  if (typeof knocked.couponPct !== "number") return "領回本金＋當期累積配息";
+  return `領回${knocked.atLeast ? "至少" : ""} ${formatAmount(100 + knocked.couponPct)}（${accrualText(knocked)}）`;
 }
 
 /** Which underlyings the product still waits on, farthest from their KO price first. */
@@ -293,14 +369,15 @@ export function exitLine(view, asOf) {
   const prices = view.prices;
   if (prices?.status === "KO" && prices.koDate) {
     const knocked = prices.knockOut ?? {};
-    const pays = typeof knocked.couponPct === "number" ? `，可領 ${formatAmount(100 + knocked.couponPct)}（${accrualText(knocked)}）` : "";
+    const pays = typeof knocked.couponPct === "number" ? `，可領 ${formatAmount(100 + knocked.couponPct)}（${accrualText(knocked)}）`
+      : view.coupon?.basis === "ACCRUAL" ? "，可領本金＋當期累積配息" : "";
     const parts = [`預估 ${formatShortDate(knocked.paymentDate)} 出場${pays}`, "以發行機構通知為準"];
     if (!prices.certain) parts.push("當天收盤距 KO 價不到 0.5%");
     return { main: `收盤價已觸發 KO（${formatShortDate(prices.koDate)}）`, chip: { text: "待確認", level: "" }, note: parts.join(" · ") };
   }
   if (!exit) {
     const ko = koTermsText(view);
-    return { main: ko || "—", note: ko ? "非 FCN 不估算出場日" : "" };
+    return { main: ko || "—", note: ko ? "此類商品不估算出場日" : "" };
   }
   const every = exit.observation === "PERIOD_END" ? "每期期末" : "每日";
   if (!exit.nextObservationDate) {
@@ -312,7 +389,7 @@ export function exitLine(view, asOf) {
     : `最早 ${formatShortDate(exit.nextObservationDate)} 可出場（${every}觀察）`;
   const knocked = exit.ifKnockedOut;
   const pays = knocked
-    ? `若${guaranteed ? "首日" : "當日"} KO，${formatShortDate(knocked.paymentDate)} 領回 ${formatAmount(100 + knocked.couponPct)}（${accrualText(knocked)}）`
+    ? `若${guaranteed ? "首日" : "當日"} KO，${formatShortDate(knocked.paymentDate)} ${knockOutPays(knocked)}`
     : "";
   const legs = priceLegs(view);
   if (legs) {
@@ -391,9 +468,26 @@ export function resultLine(view) {
 /** The 配息 line of a product that has ended: everything it paid, and as a yearly rate. */
 export function paidLine(view) {
   const coupon = view.coupon ?? {};
+  const held = view.issueDate && view.endDate ? daysBetween(view.issueDate, view.endDate) : null;
+  if (coupon.basis === "ACCRUAL") {
+    // ADR 0095: every coupon decided, or what is known and how many periods are not.
+    const annual = `年息 ${termPct(coupon.annualPct)}`;
+    if (coupon.pendingPeriods > 0) {
+      return {
+        main: `已知 ${formatAmount(coupon.knownPct)}（${formatPct(coupon.knownPct)}），另 ${coupon.pendingPeriods} 期金額未計`,
+        note: [accrualMissingText(coupon) || "計息天數不足", annual].join(" · ")
+      };
+    }
+    const yearly = view.outcome !== "MATURED_CONVERTED" && Number.isFinite(held) && held > 0
+      ? `年化約 ${formatPct(coupon.knownPct / held * 365)}`
+      : "";
+    return {
+      main: `共領 ${coupon.periodsTotal} 期 ${formatAmount(coupon.knownPct)}（${formatPct(coupon.knownPct)}）`,
+      note: [yearly, "每日計息", annual].filter(Boolean).join(" · ")
+    };
+  }
   if (coupon.basis !== "ESTIMATED") return couponLine(view);
   const main = `共領 ${formatPeriods(coupon.periodsTotal)} 期 ${formatAmount(coupon.totalPct)}（${formatPct(coupon.totalPct)}）`;
-  const held = view.issueDate && view.endDate ? daysBetween(view.issueDate, view.endDate) : null;
   const yearly = view.outcome !== "MATURED_CONVERTED" && Number.isFinite(held) && held > 0
     ? `年化約 ${formatPct(coupon.totalPct / held * 365)}`
     : "";
@@ -453,6 +547,13 @@ export function describeOutcome(view, asOf) {
 /** One sentence on the coupons paid by the query date. */
 export function describeCoupon(view, asOf) {
   const coupon = view.coupon ?? {};
+  if (coupon.basis === "ACCRUAL") {
+    const paid = coupon.periodsPaid > 0
+      ? `截至 ${formatDate(asOf)} 已領息 ${coupon.periodsPaid} 期${coupon.paidPct === null ? "（部分金額未計）" : `，共 ${formatPct(coupon.paidPct)}`}`
+      : `截至 ${formatDate(asOf)} 尚未領息`;
+    const current = coupon.current ? `；本期 ${coupon.current.n}/${coupon.current.N} 天達標，已累積 ${formatPct(coupon.current.minPct)}` : "";
+    return `${paid}（年息 ${formatPct(coupon.annualPct)}，前 ${coupon.guaranteedPeriods} 期保證，之後每日計息）${current}。`;
+  }
   if (coupon.basis === "CONDITIONAL") return `${view.productType} 依每日計息條件配息，系統不估算。`;
   if (coupon.basis !== "ESTIMATED") return "配息資料不足，無法估算。";
   const paid = coupon.periodsPaid > 0
@@ -602,10 +703,15 @@ const CSV_COLUMNS = [
   ["轉換價", view => view.conversion?.strikePrice ?? ""],
   ["轉換時價格", view => view.conversion?.priceAtConversion ?? ""],
   ["年化配息率", view => typeof view.coupon?.annualPct === "number" ? formatPct(view.coupon.annualPct) : ""],
-  ["已領息期數", view => view.coupon?.basis === "ESTIMATED" ? formatPeriods(view.coupon.periodsPaid) : ""],
-  ["已領配息(估)", view => view.coupon?.basis === "ESTIMATED" ? formatPct(view.coupon.paidPct) : ""],
-  ["全期配息(估)", view => view.coupon?.basis === "ESTIMATED" ? formatPct(view.coupon.totalPct) : ""],
+  ["已領息期數", view => ["ESTIMATED", "ACCRUAL"].includes(view.coupon?.basis) ? formatPeriods(view.coupon.periodsPaid) : ""],
+  ["已領配息(估)", view => view.coupon?.basis === "ESTIMATED" || (view.coupon?.basis === "ACCRUAL" && view.coupon.paidPct !== null)
+    ? formatPct(view.coupon.paidPct) : ""],
+  ["全期配息(估)", view => view.coupon?.basis === "ESTIMATED" ? formatPct(view.coupon.totalPct)
+    : view.coupon?.basis === "ACCRUAL" && !view.coupon.pendingPeriods ? formatPct(view.coupon.knownPct) : ""],
   ["下次配息日(估)", view => view.coupon?.nextPaymentDate ? formatDate(view.coupon.nextPaymentDate) : ""],
+  // ADR 0095: a daily accrual's running period — days at or above the strike / the period's days.
+  ["本期計息天數", view => view.coupon?.basis === "ACCRUAL" && view.coupon.current
+    ? `${view.coupon.current.n}/${view.coupon.current.N}（已過 ${view.coupon.current.counted} 天）` : ""],
   ["收盤判定", view => ({ KO: "已觸發 KO（待確認）", NEAR: "距 KO 不到 0.5%", NONE: "未觸發", UNKNOWN: "無法判斷" })[view.prices?.status] ?? ""],
   ["收盤 KO 日", view => view.prices?.koDate ? formatDate(view.prices.koDate) : ""],
   ["收盤資料日", view => view.prices?.asOf ? formatDate(view.prices.asOf) : ""]
@@ -698,8 +804,13 @@ function trackingDetailsHtml(view, { asOf, e, tracked }) {
     ? `<p class="tracking-footnote">收盤截至 ${e(formatDate(view.prices.asOf))}；距下限以${priced[0].floorIsStrike ? "轉換價" : "KI 價"}計。收盤價判斷僅供參考，以發行機構通知為準。</p>`
     : "";
   const payments = view.couponPayments ?? [];
-  const paymentRows = payments.map(([date, pct], index) => `<tr class="${date <= asOf ? "is-paid" : ""}"><td>${index + 1}</td>
-      <td>${e(formatDate(date))}</td><td>${e(formatAmount(pct))}</td><td>${e(formatPct(pct))}</td><td>${date <= asOf ? "已領" : "未到"}</td></tr>`).join("");
+  // ADR 0095: a daily accrual's rows say what decided each coupon (保證, n/N 天, 計息中).
+  const accrual = view.coupon?.basis === "ACCRUAL";
+  const paymentRows = payments.map(([date, pct, note], index) => `<tr class="${date <= asOf ? "is-paid" : ""}"><td>${index + 1}</td>
+      <td>${e(formatDate(date))}</td>${accrual ? `<td>${e(note || "—")}</td>` : ""}<td>${e(formatAmount(pct))}</td><td>${e(formatPct(pct))}</td><td>${date <= asOf ? "已領" : "未到"}</td></tr>`).join("");
+  const paymentNoteText = accrual
+    ? `前 ${view.coupon.guaranteedPeriods} 期保證配息；之後每期＝年息 ÷ 12 × 達標天數 ÷ 當期交易日數，達標指所有標的收盤都不低於轉換價。週末與交易所休市日不計入天數；交易所臨時停止交易的日子依發行機構條款處理。天數依每日收盤估算${view.coupon.asOf ? `（截至 ${formatDate(view.coupon.asOf)}）` : ""}，金額以面額 ${FACE_AMOUNT.toLocaleString("en-US")} 計；實際以發行機構通知為準。`
+    : `配息依發行日起每月一期估算，金額以面額 ${FACE_AMOUNT.toLocaleString("en-US")} 計；實際以發行機構通知為準。`;
   const action = tracked
     ? `<button type="button" class="secondary" data-tracking-remove="${e(view.productCode)}">取消追蹤</button>`
     : `<button type="button" class="secondary" data-tracking-follow="${e(view.productCode)}">加入追蹤</button>`;
@@ -707,8 +818,8 @@ function trackingDetailsHtml(view, { asOf, e, tracked }) {
       <summary>條款與明細</summary>
       <dl class="tracking-facts">${facts.map(([label, value]) => `<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join("")}</dl>
       ${legs.length ? `<div class="tracking-table"><table><thead><tr>${legHead}</tr></thead><tbody>${legRows}</tbody></table></div>${pricesNote}` : ""}
-      ${payments.length ? `<div class="tracking-table"><table><thead><tr><th>期</th><th>付款日</th><th>金額</th><th>配息</th><th></th></tr></thead><tbody>${paymentRows}</tbody></table></div>
-      <p class="tracking-footnote">配息依發行日起每月一期估算，金額以面額 ${FACE_AMOUNT.toLocaleString("en-US")} 計；實際以發行機構通知為準。</p>` : ""}
+      ${payments.length ? `<div class="tracking-table"><table><thead><tr><th>期</th><th>付款日</th>${accrual ? "<th>計息</th>" : ""}<th>金額</th><th>配息</th><th></th></tr></thead><tbody>${paymentRows}</tbody></table></div>
+      <p class="tracking-footnote">${e(paymentNoteText)}</p>` : ""}
       <div class="tracking-actions">${action}</div>
     </details>`;
 }
