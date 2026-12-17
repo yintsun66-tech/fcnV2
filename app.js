@@ -1205,7 +1205,7 @@ import { defaultTradeDate, isWeekend, parseTradeDate, tradeDateNotice, weekdayLa
 
   async function loadBbgLookup() {
     try {
-      const response = await fetch("./交易所查詢0715.csv?v=20261125");
+      const response = await fetch("./交易所查詢0715.csv?v=20261217");
       if (!response.ok) throw new Error("CSV 載入失敗");
       const lines = (await response.text()).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
       lines.slice(1).forEach(line => {
