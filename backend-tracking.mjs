@@ -494,6 +494,24 @@ export function paidLine(view) {
   return { main, note: [yearly, `年息 ${termPct(coupon.annualPct)}`].filter(Boolean).join(" · ") };
 }
 
+/**
+ * ADR 0097: the shares actually delivered. All twenty term sheets checked (12 FCN, 8 DAC／DRA)
+ * deliver the count rounded down to a whole share and pay the fraction in cash at the final
+ * valuation close. A Tokyo listing gets no count: JPM and SG round to the trading unit instead.
+ */
+export function deliveredSharesRemark(conversion) {
+  const rule = "依產品說明書股數無條件捨去至整數";
+  const strike = conversion?.strikePrice;
+  if (typeof strike !== "number" || !(strike > 0) || / JT$/u.test(String(conversion.underlying ?? "").trim())) {
+    return `${rule}，零股以最後評價日收盤價折算現金`;
+  }
+  const ratio = Math.round(FACE_AMOUNT / strike * 10_000) / 10_000;
+  const whole = Math.floor(ratio);
+  const fraction = Math.round((ratio - whole) * 10_000) / 10_000;
+  if (fraction === 0) return `${rule}：實際交付 ${whole} 股`;
+  return `${rule}：實際交付 ${whole} 股，零股 ${fraction.toFixed(fraction >= 0.005 ? 2 : 4)} 股以最後評價日收盤價折算現金`;
+}
+
 /** The 接股 line of a product that converted: which stock, how many shares per 10,000, and their value. */
 export function deliveredLine(view) {
   const conversion = view.conversion ?? {};
@@ -507,7 +525,7 @@ export function deliveredLine(view) {
   else if (typeof conversion.valuePct === "number") {
     parts.push(`轉換時收盤 ${conversion.priceAtConversion}，價值約面額 ${formatPct(conversion.valuePct, 1)}`);
   }
-  return { main: [stock, shares].filter(Boolean).join(" · "), note: parts.join(" · ") };
+  return { main: [stock, shares].filter(Boolean).join(" · "), remark: deliveredSharesRemark(conversion), note: parts.join(" · ") };
 }
 
 /** One sentence on where the product stands, and where its principal went. */
@@ -744,8 +762,9 @@ function priceText(value, places) {
  */
 export function trackingCardHtml(view, { asOf, escapeHtml, tracked = true }) {
   const e = value => escapeHtml(String(value ?? ""));
-  const line = (label, { main, note, chip, muted, level }) => `<div class="tracking-line${muted ? " is-muted" : ""}${level ? ` is-${level}` : ""}">
-      <dt>${e(label)}</dt><dd><span class="tracking-main">${e(main)}</span>${chip ? ` <span class="tracking-chip${chip.level ? ` is-${chip.level}` : ""}">${e(chip.text)}</span>` : ""}${note ? `<small>${e(note)}</small>` : ""}</dd>
+  // `remark` sits directly under the main figure, above the note (ADR 0097: the 接股 share count).
+  const line = (label, { main, note, chip, muted, level, remark }) => `<div class="tracking-line${muted ? " is-muted" : ""}${level ? ` is-${level}` : ""}">
+      <dt>${e(label)}</dt><dd><span class="tracking-main">${e(main)}</span>${chip ? ` <span class="tracking-chip${chip.level ? ` is-${chip.level}` : ""}">${e(chip.text)}</span>` : ""}${remark ? `<small>${e(remark)}</small>` : ""}${note ? `<small>${e(note)}</small>` : ""}</dd>
     </div>`;
   const open = isOpen(view) || view.outcome === "AWAITING_RESULT";
   const lines = [];
