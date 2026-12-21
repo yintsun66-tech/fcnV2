@@ -368,7 +368,9 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       .map(([reason, count]) => `${KO_WATCH_REASONS[reason] || reason} ${count}`).join("、");
     const summary = [
       `已觸發 ${counts.KO || 0}`, `距 KO 0.5% 內 ${counts.NEAR || 0}`, `未觸發 ${counts.NONE || 0}`,
-      `無法判斷 ${counts.UNKNOWN || 0}${reasons ? `（${reasons}）` : ""}`
+      `無法判斷 ${counts.UNKNOWN || 0}${reasons ? `（${reasons}）` : ""}`,
+      // 「已觸發」 leaves out a KO marked 「不採用」 for the same KO day; it is counted here instead.
+      ...(counts.DISMISSED ? [`已標為不採用 ${counts.DISMISSED}`] : [])
     ].join("｜");
     const storeText = store.listings
       ? `收盤資料 ${store.listings} 檔美股，最新 ${store.latest || "—"}，最舊 ${store.oldest || "—"}${store.errors ? `，抓取失敗 ${store.errors} 檔` : ""}${store.fetchedAt ? `；更新 ${formatDateTime(store.fetchedAt)}` : ""}`
@@ -625,6 +627,15 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       if (!isSupportRole()) return "—";
       return `<button type="button" class="secondary" data-lifecycle-date-field="${escapeHtml(field)}" data-lifecycle-date-product="${escapeHtml(product.productCode)}" data-lifecycle-date-trade="${escapeHtml(product.tradeDate)}">待補・輸入</button>`;
     };
+    // A current product with no recorded guaranteed periods (early mail-less records) waits for the
+    // number; until then the lifecycle rules count one period. It is filled by the CSV upload,
+    // column 「保證配息期數」; the CSV download keeps the cell blank so a re-upload leaves it as it is.
+    // An expired product keeps 「—」: the number no longer changes anything.
+    const guaranteedPeriodsCell = product => {
+      if (product.guaranteedPeriodsMonths != null) return escapeHtml(product.guaranteedPeriodsMonths);
+      if (product.status === "expire") return "—";
+      return '<span class="backend-lifecycle-status backend-lifecycle-status-expire" title="保證配息期數尚未登錄，系統暫以保證 1 期計算；請用 CSV 上傳的「保證配息期數」欄補上">等待輸入</span>';
+    };
     // ADR 0096: the conversion underlying's newest final close; the tooltip names its session. No
     // date means the store does not keep the listing (Tokyo).
     const previousCloseCell = product => {
@@ -650,7 +661,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       <td><strong>${escapeHtml(product.issuerDisplayName || product.issuer)}</strong></td>
       <td><strong>${escapeHtml(product.productCode)}</strong></td>
       <td>${escapeHtml(product.productType)}</td><td>${escapeHtml(product.currency)}</td>
-      <td>${product.guaranteedPeriodsMonths == null ? "—" : escapeHtml(product.guaranteedPeriodsMonths)}</td>
+      <td>${guaranteedPeriodsCell(product)}</td>
       ${underlyingCells(product)}
       <td>${escapeHtml(formatPercent(product.conversionPricePct))}</td><td>${escapeHtml(product.koObservationType || "—")}</td>
       <td>${escapeHtml(formatPercent(product.koBarrierPct))}</td><td>${escapeHtml(formatPercent(product.couponPaPct))}</td>
