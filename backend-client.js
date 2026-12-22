@@ -30,6 +30,9 @@
     rfqListScope: "active",
     rfqListCursor: null,
     rfqListItems: [],
+    // The first page last read for each tab, shown while a newer one is on its way (ADR 0099).
+    rfqListPages: new Map(),
+    rfqListTicket: 0,
     // 已儲存 (ADR 0078): the saved entries, and their names by RFQ id for the 儲存 buttons.
     savedRfqs: [],
     savedNames: new Map(),
@@ -411,6 +414,7 @@
   // every width. Collapsed leaves 我的詢價 and the toggle visible; everything else is hidden.
   function setMobileActionsExpanded(expanded) {
     const next = Boolean(expanded && state.user);
+    if (next) warmMenuModules();
     userbar.classList.toggle("is-expanded", next);
     mobileActionsToggle.setAttribute("aria-expanded", String(next));
     mobileActionsToggle.setAttribute("aria-label", next ? "收合其他操作" : "展開其他操作");
@@ -589,7 +593,7 @@
 
   function loadAdminController() {
     if (!adminControllerPromise) {
-      adminControllerPromise = import("./backend-admin.mjs?v=guaranteed-pending-v1")
+      adminControllerPromise = import("./backend-admin.mjs?v=page-switching-v1")
         .then(({ createAdminController }) => createAdminController({
           request,
           getUser: () => state.user,
@@ -602,6 +606,14 @@
         });
     }
     return adminControllerPromise;
+  }
+
+  // The menu is closed until 更多 is pressed, and everything in it but 我的詢價 needs one of these
+  // modules. Opening it is the sign that one is about to be used, so they load while the user reads
+  // the menu; startup still loads neither (ADR 0036, ADR 0099). A failure shows on the click itself.
+  function warmMenuModules() {
+    void loadAdminController().catch(() => {});
+    void loadTrackingController().catch(() => {});
   }
 
   function openAdminFeature(method) {
@@ -727,6 +739,9 @@
     if (state.user?.id !== user?.id) {
       applySavedRfqs([]);
       state.savedLoaded = false;
+      state.rfqListPages.clear();
+      state.rfqListItems = [];
+      state.rfqListTicket += 1;
     }
     state.user = user;
     applyUpfrontBand(user);
@@ -1049,6 +1064,7 @@
     try {
       await request(`/rfqs/${encodeURIComponent(rfqId)}/hide`, { method: "POST", body: "{}" });
       state.rfqListItems = state.rfqListItems.filter(rfq => rfq.id !== rfqId);
+      state.rfqListPages.clear();
       renderRfqHistory();
       rfqHistoryStatus.textContent = `已從清單刪除 ${rfqId}。`;
       void refreshRfqBadge();
@@ -1058,40 +1074,56 @@
     }
   }
 
+  // Only the newest request may draw: an answer for a tab the user has left is dropped, where it
+  // used to land in whichever tab was open by then.
   async function loadRfqHistory({ append = false } = {}) {
+    const scope = state.rfqListScope;
+    const ticket = ++state.rfqListTicket;
+    const current = () => ticket === state.rfqListTicket;
     rfqHistoryError.textContent = "";
     if (!append) rfqHistoryStatus.textContent = "";
+    // A tab read before shows that page at once and is replaced when the new one arrives. 載入更多
+    // waits for it, because its cursor belongs to the page about to be replaced.
+    const shown = !append && (scope === "saved" ? state.savedLoaded : state.rfqListPages.has(scope));
     if (!append) {
       state.rfqListCursor = null;
-      state.rfqListItems = [];
-      rfqHistoryList.innerHTML = "<p class=\"backend-rfq-empty\">正在載入詢價紀錄…</p>";
-    }
-    if (state.rfqListScope === "saved") {
+      state.rfqListItems = state.rfqListPages.get(scope) ?? [];
       rfqLoadMoreButton.hidden = true;
-      try {
-        await loadSavedRfqs();
-        renderSavedRfqs();
-      } catch (error) {
-        rfqHistoryError.textContent = error.message;
-        rfqHistoryList.innerHTML = "";
-      }
-      return;
+      if (shown) renderCurrentRfqList();
+      else rfqHistoryList.innerHTML = "<p class=\"backend-rfq-empty\">正在載入詢價紀錄…</p>";
     }
-    // The saved names label the 儲存／改名 buttons; one small read per dialog session.
-    if (!state.savedLoaded) await loadSavedRfqs().catch(() => {});
-    const parameters = new URLSearchParams({ scope: state.rfqListScope, limit: "20" });
-    if (append && state.rfqListCursor) parameters.set("cursor", state.rfqListCursor);
+    rfqHistoryList.setAttribute("aria-busy", "true");
+    rfqLoadMoreButton.disabled = true;
     try {
-      const payload = await request(`/rfqs?${parameters}`);
+      if (scope === "saved") {
+        await loadSavedRfqs();
+        if (current()) renderSavedRfqs();
+        return;
+      }
+      const parameters = new URLSearchParams({ scope, limit: "20" });
+      if (append && state.rfqListCursor) parameters.set("cursor", state.rfqListCursor);
+      // The saved names label the 儲存／改名 buttons; one small read per dialog session.
+      const [payload] = await Promise.all([
+        request(`/rfqs?${parameters}`),
+        state.savedLoaded ? null : loadSavedRfqs().catch(() => {})
+      ]);
+      if (!current()) return;
       state.rfqListItems = append ? state.rfqListItems.concat(payload.rfqs) : payload.rfqs;
+      if (!append) state.rfqListPages.set(scope, payload.rfqs);
       state.rfqListCursor = payload.nextCursor;
       setRfqBadge(payload.summary.activeCount, payload.summary.unrankedLateReplyCount);
       state.lateSummaryAt = Date.now();
       rfqLoadMoreButton.hidden = !payload.nextCursor;
       renderRfqHistory();
     } catch (error) {
-      rfqHistoryError.textContent = error.message;
-      if (!append) rfqHistoryList.innerHTML = "";
+      if (!current()) return;
+      rfqHistoryError.textContent = shown ? `${error.message}（畫面為先前載入的資料）` : error.message;
+      if (!append && !shown) rfqHistoryList.innerHTML = "";
+    } finally {
+      if (current()) {
+        rfqHistoryList.removeAttribute("aria-busy");
+        rfqLoadMoreButton.disabled = false;
+      }
     }
   }
 
@@ -2185,16 +2217,20 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
   myRfqsButton.addEventListener("click", openRfqHistory);
   // ADR 0083 (replaces the ADR 0082 link to /tracker/). 「我的商品追蹤」 is its own lazy module: it
   // reads the central lifecycle record, so the user keeps only a list of product codes.
-  function openTracking() {
+  function loadTrackingController() {
     if (!trackingControllerPromise) {
-      trackingControllerPromise = import("./backend-tracking.mjs?v=share-rounding-v1")
-        .then(({ createTrackingController }) => createTrackingController({ request, escapeHtml }))
+      trackingControllerPromise = import("./backend-tracking.mjs?v=page-switching-v1")
+        .then(({ createTrackingController }) => createTrackingController({ request, escapeHtml, getUser: () => state.user }))
         .catch(error => {
           trackingControllerPromise = null;
           throw error;
         });
     }
-    void trackingControllerPromise
+    return trackingControllerPromise;
+  }
+
+  function openTracking() {
+    void loadTrackingController()
       .then(controller => controller.openTracking())
       .catch(error => {
         statusElement.textContent = error instanceof Error ? error.message : "無法載入商品追蹤。";

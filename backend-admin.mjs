@@ -215,6 +215,10 @@ export function finalValuationLegText(leg) {
   return `${leg?.underlying || "—"}：期初 ${price(leg?.entry)}｜評價日收盤 ${price(leg?.close)}｜${change}`;
 }
 
+// The product table is 29 columns wide, so a page of 200 rows costs the browser a long layout. Rows
+// go in this many at a time, with the page free to paint and answer clicks in between (ADR 0099).
+const LIFECYCLE_ROWS_PER_STEP = 50;
+
 export function createAdminController({ request, getUser, escapeHtml, formatDateTime }) {
   const adminRegistrationReviewDialog = document.querySelector("#backendRegistrationReview");
   const adminRegistrationReviewList = document.querySelector("#backendRegistrationReviewList");
@@ -275,6 +279,13 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   let lifecycleProducts = [];
   let lifecycleTotal = 0;
   let lifecycleLoading = false;
+  // The newest list request wins: an answer to an earlier one (another mode or filter) is dropped.
+  let lifecycleTicket = 0;
+  let lifecyclePanelTicket = 0;
+  let lifecycleRowQueue = [];
+  let lifecycleRowTimer = null;
+  // Whose list, in which mode, is on screen; null when there is none.
+  let lifecycleShown = null;
   let lifecycleHealthData = null;
   let lifecycleFinals = null;
   let lifecycleEarlyChecks = null;
@@ -601,8 +612,23 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     </details>`;
   }
 
-  function renderLifecycleProducts(products) {
+  function appendLifecycleRows() {
+    lifecycleRowTimer = null;
+    const body = adminLifecycleList.querySelector(".backend-lifecycle-table tbody");
+    if (!body) { lifecycleRowQueue = []; return; }
+    body.insertAdjacentHTML("beforeend", lifecycleRowQueue.splice(0, LIFECYCLE_ROWS_PER_STEP).join(""));
+    if (lifecycleRowQueue.length) lifecycleRowTimer = setTimeout(appendLifecycleRows, 0);
+  }
+
+  // `added` are the products to add under the rows already shown; without it the table is rebuilt.
+  function renderLifecycleProducts(products, added = null) {
     adminLifecycleLoadMore.hidden = lifecycleProducts.length >= lifecycleTotal;
+    const extending = added !== null && adminLifecycleList.querySelector(".backend-lifecycle-table tbody") !== null;
+    if (!extending) {
+      clearTimeout(lifecycleRowTimer);
+      lifecycleRowTimer = null;
+      lifecycleRowQueue = [];
+    }
     if (!products.length) {
       adminLifecycleList.innerHTML = lifecycleConvertedMode
         ? "<p class=\"backend-archive-empty\">目前沒有符合篩選條件的債轉股商品。</p>"
@@ -644,15 +670,7 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
         : product.conversionUnderlying ? "此標的不提供每日收盤" : "";
       return `<td title="${escapeHtml(title)}">${escapeHtml(product.previousClose || "—")}</td>`;
     };
-    adminLifecycleList.innerHTML = `<table class="backend-lifecycle-table"><thead><tr>
-      <th>交易日</th><th>最後評價日</th><th>到期日</th><th>提前到期日</th><th>狀態</th>${lifecycleConvertedMode ? "<th>轉換標的</th><th>轉換價</th><th>轉換時收盤價</th><th>前一日收盤價</th>" : ""}<th>發行機構</th>
-      <th>商品代號</th><th>Product</th><th>Currency</th><th>Guaranteed Periods (m)</th>
-      <th>BBG Code 1</th><th>期初進場價 1</th><th>BBG Code 2</th><th>期初進場價 2</th>
-      <th>BBG Code 3</th><th>期初進場價 3</th><th>BBG Code 4</th><th>期初進場價 4</th>
-      <th>BBG Code 5</th><th>期初進場價 5</th><th>Strike (%)</th><th>KO Type</th>
-      <th>KO Barrier (%)</th><th>Coupon p.a. (%)</th><th>NotePrice (%)</th><th>Tenor</th>
-      <th>Barrier Type</th><th>KI Barrier (%)</th><th>Observation Frequency</th>
-    </tr></thead><tbody>${products.map(product => `<tr class="${product.status === "expire" ? `backend-lifecycle-expired backend-lifecycle-expired-${product.expirationReason === "EARLY_TERMINATION" ? "early" : "maturity"}` : ""}">
+    const rowHtml = product => `<tr class="${product.status === "expire" ? `backend-lifecycle-expired backend-lifecycle-expired-${product.expirationReason === "EARLY_TERMINATION" ? "early" : "maturity"}` : ""}">
       <td>${escapeHtml(product.tradeDate)}</td>
       <td>${dateCell(product, "finalValuationDate")}</td><td>${dateCell(product, "maturityDate")}</td>
       <td>${escapeHtml(product.earlyTerminationDate || "—")}</td>
@@ -668,7 +686,22 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
       <td>${escapeHtml(formatPercent(product.notePricePct))}</td><td>${escapeHtml(product.tenorLabel || "—")}</td>
       <td>${escapeHtml(product.downsideObservationType || "—")}</td><td>${escapeHtml(formatPercent(product.downsideBarrierPct))}</td>
       <td>${escapeHtml(product.paymentFrequency || "—")}</td>
-    </tr>`).join("")}</tbody></table>`;
+    </tr>`;
+    lifecycleRowQueue.push(...(extending ? added : products).map(rowHtml));
+    if (extending) {
+      if (lifecycleRowTimer === null) appendLifecycleRows();
+      return;
+    }
+    adminLifecycleList.innerHTML = `<table class="backend-lifecycle-table"><thead><tr>
+      <th>交易日</th><th>最後評價日</th><th>到期日</th><th>提前到期日</th><th>狀態</th>${lifecycleConvertedMode ? "<th>轉換標的</th><th>轉換價</th><th>轉換時收盤價</th><th>前一日收盤價</th>" : ""}<th>發行機構</th>
+      <th>商品代號</th><th>Product</th><th>Currency</th><th>Guaranteed Periods (m)</th>
+      <th>BBG Code 1</th><th>期初進場價 1</th><th>BBG Code 2</th><th>期初進場價 2</th>
+      <th>BBG Code 3</th><th>期初進場價 3</th><th>BBG Code 4</th><th>期初進場價 4</th>
+      <th>BBG Code 5</th><th>期初進場價 5</th><th>Strike (%)</th><th>KO Type</th>
+      <th>KO Barrier (%)</th><th>Coupon p.a. (%)</th><th>NotePrice (%)</th><th>Tenor</th>
+      <th>Barrier Type</th><th>KI Barrier (%)</th><th>Observation Frequency</th>
+    </tr></thead><tbody></tbody></table>`;
+    appendLifecycleRows();
   }
 
   function lifecycleFilterParams() {
@@ -681,23 +714,64 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     return params;
   }
 
-  async function loadLifecycleProducts(reset = false) {
-    if (lifecycleLoading) return;
+  const lifecycleOwner = () => `${getUser()?.id ?? ""}|${getUser()?.role ?? ""}|${lifecycleConvertedMode}`;
+
+  // `reopening` leaves the table alone when the only page it holds comes back unchanged. Every other
+  // caller has just changed something, so it always redraws.
+  async function loadLifecycleProducts(reset = false, { reopening = false } = {}) {
+    if (!reset && lifecycleLoading) return;
+    const ticket = ++lifecycleTicket;
+    const owner = lifecycleOwner();
     lifecycleLoading = true;
     adminLifecycleLoadMore.disabled = true;
-    if (reset) {
-      lifecycleProducts = [];
-      lifecycleTotal = 0;
-    }
+    const params = lifecycleFilterParams();
+    if (reset) params.set("offset", "0");
     try {
-      const response = await request(`/lifecycle/products?${lifecycleFilterParams()}`);
-      lifecycleProducts = [...lifecycleProducts, ...(response.products || [])];
-      lifecycleTotal = response.total || lifecycleProducts.length;
-      renderLifecycleProducts(lifecycleProducts);
+      const response = await request(`/lifecycle/products?${params}`);
+      if (ticket !== lifecycleTicket) return;
+      const page = response.products || [];
+      const total = response.total || (reset ? page.length : lifecycleProducts.length + page.length);
+      if (reopening && lifecycleListShown() && total === lifecycleTotal
+          && JSON.stringify(page) === JSON.stringify(lifecycleProducts)) return;
+      lifecycleProducts = reset ? page : [...lifecycleProducts, ...page];
+      lifecycleTotal = total;
+      lifecycleShown = owner;
+      renderLifecycleProducts(lifecycleProducts, reset ? null : page);
+    } catch (error) {
+      if (ticket === lifecycleTicket) throw error;
     } finally {
-      lifecycleLoading = false;
-      adminLifecycleLoadMore.disabled = false;
+      if (ticket === lifecycleTicket) {
+        lifecycleLoading = false;
+        adminLifecycleLoadMore.disabled = false;
+        adminLifecycleList.removeAttribute("aria-busy");
+      }
     }
+  }
+
+  const lifecycleListShown = () => lifecycleShown === lifecycleOwner()
+    && adminLifecycleList.querySelector(".backend-lifecycle-table tbody") !== null;
+
+  // Opening the dialog again keeps the list it last showed on screen until the new one arrives, but
+  // only for the same sign-in and the same mode.
+  async function openLifecycleList(message) {
+    if (lifecycleListShown()) adminLifecycleList.setAttribute("aria-busy", "true");
+    else {
+      showLifecycleMessage(message);
+      adminLifecycleLoadMore.hidden = true;
+    }
+    if (!adminLifecycleDialog.open) adminLifecycleDialog.showModal();
+    try {
+      await loadLifecycleProducts(true, { reopening: true });
+    } catch (error) {
+      const kept = lifecycleListShown();
+      adminLifecycleError.textContent = kept ? `${error.message}（畫面為先前載入的資料）` : error.message;
+      if (!kept) showLifecycleMessage("");
+    }
+  }
+
+  function showLifecycleMessage(message) {
+    lifecycleShown = null;
+    adminLifecycleList.innerHTML = message ? `<p class="backend-archive-empty">${message}</p>` : "";
   }
 
   function setLifecycleMode(converted) {
@@ -747,20 +821,33 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     adminLifecycleError.textContent = "";
     adminLifecycleHealth.innerHTML = "";
     adminLifecycleHealth.hidden = true;
+    lifecyclePanelTicket += 1;
     adminLifecycleExport.hidden = true;
     adminLifecycleImport.hidden = true;
     adminLifecycleReprocess.hidden = true;
     clearLifecycleImport();
     adminLifecycleNote.textContent = "到期轉換為股票（S）的商品，欄位與商品資料一覽相同，另列轉換標的、轉換價（期初價 × Strike %）、轉換時收盤價（轉換標的在最後評價日的收盤）與前一日收盤價（轉換標的最近一個已收盤交易日的收盤，每天台北上午更新；更新前或日股顯示 —）；可依目前篩選下載 CSV。結果來自成交／到期郵件、CSV 上傳或期末評價自動判定。";
-    adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">正在載入債轉股商品…</p>";
-    adminLifecycleLoadMore.hidden = true;
-    if (!adminLifecycleDialog.open) adminLifecycleDialog.showModal();
-    try {
-      await loadLifecycleProducts(true);
-    } catch (error) {
-      adminLifecycleError.textContent = error.message;
-      adminLifecycleList.innerHTML = "";
-    }
+    await openLifecycleList("正在載入債轉股商品…");
+  }
+
+  // The four management panels, read together and drawn once: one after another they took four round
+  // trips, and each arrival redrew the block, emptying a date being typed into it.
+  async function loadLifecyclePanels() {
+    const ticket = ++lifecyclePanelTicket;
+    const [health, finals, koWatch, earlyChecks] = await Promise.allSettled([
+      request("/admin/lifecycle/health"),
+      request("/admin/lifecycle/final-valuations"),
+      request("/admin/lifecycle/ko-watch"),
+      request("/admin/lifecycle/early-termination-checks")
+    ]);
+    if (ticket !== lifecyclePanelTicket) return;
+    lifecycleFinals = finals.status === "fulfilled" ? finals.value : null;
+    lifecycleKoWatch = koWatch.status === "fulfilled" ? koWatch.value : null;
+    lifecycleEarlyChecks = earlyChecks.status === "fulfilled" ? earlyChecks.value : null;
+    // A panel that failed is left out; it never hides the products or the other panels.
+    const failed = [health, finals, koWatch, earlyChecks].find(result => result.status === "rejected");
+    if (failed) adminLifecycleError.textContent = failed.reason?.message ?? "部分管理資料無法載入。";
+    if (health.status === "fulfilled") renderLifecycleHealth(health.value);
   }
 
   async function openLifecycleProducts() {
@@ -781,24 +868,11 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
     adminLifecycleNote.textContent = support
       ? "所有已登入使用者均可查看；ADMIN／PS 可另外查看入庫健康狀態、下載 44 欄 CSV，並上傳 CSV 新增或更正商品。"
       : "此一覽以成交商品資料庫為準，期初進場價依交易日收盤價補入。";
-    adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">正在載入成交商品…</p>";
-    adminLifecycleLoadMore.hidden = true;
-    if (!adminLifecycleDialog.open) adminLifecycleDialog.showModal();
-    try {
-      await loadLifecycleProducts(true);
-      if (support) renderLifecycleHealth(await request("/admin/lifecycle/health"));
-    } catch (error) {
-      adminLifecycleError.textContent = error.message;
-      adminLifecycleHealth.innerHTML = "";
-      adminLifecycleList.innerHTML = "";
-      return;
-    }
-    // The judgement list is a separate request so a failure there never hides the products.
-    if (support) {
-      await refreshFinalValuations().catch(error => { adminLifecycleError.textContent = error.message; });
-      await refreshKoWatch().catch(error => { adminLifecycleError.textContent = error.message; });
-      await refreshEarlyTerminationChecks().catch(error => { adminLifecycleError.textContent = error.message; });
-    }
+    lifecyclePanelTicket += 1;
+    await Promise.all([
+      openLifecycleList("正在載入成交商品…"),
+      support ? loadLifecyclePanels() : null
+    ]);
   }
 
   function clearLifecycleImport() {
@@ -1596,14 +1670,14 @@ export function createAdminController({ request, getUser, escapeHtml, formatDate
   adminLifecycleFilters.addEventListener("submit", event => {
     event.preventDefault();
     adminLifecycleError.textContent = "";
-    adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">正在套用商品篩選條件…</p>";
+    showLifecycleMessage("正在套用商品篩選條件…");
     void loadLifecycleProducts(true).catch(error => { adminLifecycleError.textContent = error.message; });
   });
   adminLifecycleFiltersReset.addEventListener("click", event => {
     event.preventDefault();
     adminLifecycleFilters.reset();
     adminLifecycleError.textContent = "";
-    adminLifecycleList.innerHTML = "<p class=\"backend-archive-empty\">正在載入全部成交商品…</p>";
+    showLifecycleMessage("正在載入全部成交商品…");
     void loadLifecycleProducts(true).catch(error => { adminLifecycleError.textContent = error.message; });
   });
   adminLifecycleLoadMore.addEventListener("click", () => {

@@ -78,7 +78,7 @@ button,input,select { font:inherit; }
    grouping stays legible without four competing accent lines on one card. */
 #quoteTable .field-label { display:grid; gap:5px; min-height:78px; padding:10px; border:0; border-radius:var(--r-control); background:#1b7fa814; } #quoteTable .group-underlying .field-label { background:#128a6a16; } #quoteTable .group-payoff .field-label { background:#0a7c8a14; } #quoteTable .group-risk .field-label { background:#2a6f7814; } #quoteTable .field-label-text{ color:var(--label-2); font-size:var(--text-caption); font-weight:600; line-height:1.2; } #quoteTable input,#quoteTable select { width:100%; min-width:0; min-height:40px; padding:7px 10px; border:1px solid var(--separator-solid); border-radius:8px; background:var(--bg-elevated); color:var(--label); transition:border-color .15s var(--ease),box-shadow .15s var(--ease); } #quoteTable input[readonly] { background:var(--bg-inset); color:var(--label-2); } #quoteTable input:focus,#quoteTable select:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3.5px #0a7c8a2e; } .invalid { border-color:var(--tint-red) !important; box-shadow:0 0 0 3.5px #d1352b26 !important; background:#fff !important; }
 dialog { max-width:560px; width:calc(100% - 32px); padding:20px; border:0; border-radius:var(--r-sheet); background:var(--bg-elevated); box-shadow:var(--shadow-3); }
-dialog::backdrop { background:#00000052; backdrop-filter:blur(12px) saturate(140%); -webkit-backdrop-filter:blur(12px) saturate(140%); }
+dialog::backdrop { background:#0000006b; }
 .dialog-content { padding:0; line-height:1.6; }.dialog-content h2 { margin-top:0; font-weight:700; letter-spacing:-.02em; }.dialog-content li{margin:8px 0}
 /* Buttons placed directly in a dialog rather than in .dialog-actions were left at the browser
    default size, well under the 44px target the rest of the UI keeps. */
@@ -338,7 +338,9 @@ dialog.backend-card-preview{height:auto;max-height:none;margin:0;border:0;border
    the DOM that backend-client.js builds are untouched, so login, submission, ranking and the quote
    image behave exactly as before. Placed last so these win over the rules above without !important. */
 .backend-dialog { border-radius: var(--r-sheet); box-shadow: var(--shadow-3); }
-.backend-dialog::backdrop { background: #00000052; backdrop-filter: blur(12px) saturate(140%); -webkit-backdrop-filter: blur(12px) saturate(140%); }
+/* No live blur behind a dialog (ADR 0099): without a GPU the browser re-blurs the whole page on every
+   frame, and opening one held frames for 49-87 ms. Touch screens already had the plain dim. */
+dialog::backdrop, .backend-dialog::backdrop { background: #0000006b; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .backend-panel { padding: 26px; background: var(--bg-elevated); }
 .backend-panel label { color: var(--label-2); font-weight: 600; }
 .backend-panel input,
@@ -357,9 +359,8 @@ dialog.backend-card-preview{height:auto;max-height:none;margin:0;border:0;border
 .backend-userbar { border: 0; border-radius: var(--r-card); background: #ffffffeb; backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); box-shadow: var(--shadow-2); color: var(--label); }
 /* Reported from the iPhone: after a sheet closed while the page scrolled, WebKit sometimes left its
    blurred backdrop unpainted over the top of the screen and the user bar vanished. Touch screens get
-   a plain dim and opaque-enough bars instead of live blur; a mouse-driven desktop keeps the blur. */
+   opaque-enough bars instead of live blur too; on a mouse-driven desktop these small bars keep it. */
 @media (hover: none) {
-  dialog::backdrop, .backend-dialog::backdrop { background: #0000006b; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .backend-userbar, .toolbar, .quote-count, .trade-navigator { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 /* The bar's display:flex used to beat the hidden attribute, so hidden never hid it. It is now set only
@@ -934,6 +935,15 @@ html:not([data-entry-view="cards"]) #entryCards { display:none; }
 .tracking-group { display:flex; grid-column:1/-1; gap:8px; align-items:baseline; margin:6px 2px -4px; color:var(--label); font-size:var(--text-subheadline); font-weight:700; }
 .tracking-group span { color:var(--label-2); font-size:var(--text-footnote); font-weight:600; }
 .tracking-card { gap:8px; align-content:start; }
+/* ADR 0099: a card outside the visible part of a long list is neither laid out nor painted, which is
+   most of what opening or filtering one cost. The size is what the scrollbar assumes until a card has
+   been seen; browsers without the property draw every card, as before. */
+.tracking-card { content-visibility:auto; contain-intrinsic-size:auto 380px; }
+/* The price table in 「條款與明細」 scrolls inside the card; it used to widen the card over its neighbour. */
+.tracking-card { grid-template-columns:minmax(0,1fr); min-width:0; }
+#backendRankings .ranking-card { content-visibility:auto; contain-intrinsic-size:auto 750px; }
+/* A list kept on screen while a newer one is read fades only when the read is slow. */
+.backend-shell [aria-busy="true"] { opacity:.6; transition:opacity .2s ease .4s; }
 .tracking-card.is-ended { border-left-color:var(--label-3); }
 .tracking-card .tracking-badge { flex:none; padding:4px 9px; border-radius:var(--r-pill); background:var(--accent-soft); color:var(--accent-strong); font-size:var(--text-caption); font-weight:700; }
 .tracking-card.is-ended .tracking-badge { background:var(--bg-inset); color:var(--label-2); }

@@ -19,6 +19,9 @@ const CODE_HEADERS = ["商品代號", "產品編號", "商品代碼", "產品代
 /** The principal the card's amounts are counted on. */
 export const FACE_AMOUNT = 10_000;
 
+// One formatter for every amount: toLocaleString builds a new one on each call.
+const AMOUNT_FORMAT = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
 /** Codes typed or pasted: separated by spaces, commas, semicolons or new lines. */
 export function splitCodes(text) {
   const codes = [];
@@ -95,7 +98,7 @@ export function formatPct(value, places = 2) {
 export function formatAmount(pct) {
   if (typeof pct !== "number" || !Number.isFinite(pct)) return "—";
   const amount = Math.round(pct * FACE_AMOUNT) / 100;
-  return amount.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return AMOUNT_FORMAT.format(amount);
 }
 
 function formatPeriods(value) {
@@ -758,9 +761,11 @@ function priceText(value, places) {
 
 /**
  * One card as HTML. `escapeHtml` is the page's; `tracked` says whether the card's product is on the
- * user's list (a product shown from 「含未追蹤商品」 may not be).
+ * user's list (a product shown from 「含未追蹤商品」 may not be). `lazyDetails` leaves 「條款與明細」
+ * empty for the dialog to fill when it is opened: its tables are most of a card's HTML, and a long
+ * list built them all on every filter and keystroke (ADR 0099).
  */
-export function trackingCardHtml(view, { asOf, escapeHtml, tracked = true }) {
+export function trackingCardHtml(view, { asOf, escapeHtml, tracked = true, lazyDetails = false }) {
   const e = value => escapeHtml(String(value ?? ""));
   // `remark` sits directly under the main figure, above the note (ADR 0097: the 接股 share count).
   const line = (label, { main, note, chip, muted, level, remark }) => `<div class="tracking-line${muted ? " is-muted" : ""}${level ? ` is-${level}` : ""}">
@@ -785,11 +790,15 @@ export function trackingCardHtml(view, { asOf, escapeHtml, tracked = true }) {
       <span class="tracking-badge">${e(view.outcomeLabel)}</span></header>
     <p class="tracking-underlyings">${e(symbols)}</p>
     <dl class="tracking-lines">${lines.join("")}</dl>
-    ${trackingDetailsHtml(view, { asOf, e, tracked })}
+    <details class="tracking-details"${lazyDetails ? ` data-tracking-details="${e(view.productCode)}"` : ""}>
+      <summary>條款與明細</summary>${lazyDetails ? "" : trackingDetailsHtml(view, { asOf, escapeHtml, tracked })}
+    </details>
   </article>`;
 }
 
-function trackingDetailsHtml(view, { asOf, e, tracked }) {
+/** What 「條款與明細」 unfolds to: the terms, the prices per underlying, the coupon schedule. */
+export function trackingDetailsHtml(view, { asOf, escapeHtml, tracked = true }) {
+  const e = value => escapeHtml(String(value ?? ""));
   const terms = view.terms ?? {};
   const facts = [
     ["交易日", formatDate(view.tradeDate)],
@@ -833,14 +842,12 @@ function trackingDetailsHtml(view, { asOf, e, tracked }) {
   const action = tracked
     ? `<button type="button" class="secondary" data-tracking-remove="${e(view.productCode)}">取消追蹤</button>`
     : `<button type="button" class="secondary" data-tracking-follow="${e(view.productCode)}">加入追蹤</button>`;
-  return `<details class="tracking-details">
-      <summary>條款與明細</summary>
+  return `
       <dl class="tracking-facts">${facts.map(([label, value]) => `<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join("")}</dl>
       ${legs.length ? `<div class="tracking-table"><table><thead><tr>${legHead}</tr></thead><tbody>${legRows}</tbody></table></div>${pricesNote}` : ""}
       ${payments.length ? `<div class="tracking-table"><table><thead><tr><th>期</th><th>付款日</th>${accrual ? "<th>計息</th>" : ""}<th>金額</th><th>配息</th><th></th></tr></thead><tbody>${paymentRows}</tbody></table></div>
       <p class="tracking-footnote">${e(paymentNoteText)}</p>` : ""}
-      <div class="tracking-actions">${action}</div>
-    </details>`;
+      <div class="tracking-actions">${action}</div>`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -848,8 +855,9 @@ function trackingDetailsHtml(view, { asOf, e, tracked }) {
 
 const ADD_CHUNK = 1_000;
 const PAGE = 120;
+const SEARCH_DELAY_MS = 120;
 
-export function createTrackingController({ request, escapeHtml, win = window }) {
+export function createTrackingController({ request, escapeHtml, getUser = () => null, win = window }) {
   const doc = win.document;
   const dialog = doc.querySelector("#backendTracking");
   const form = doc.querySelector("#backendTrackingAdd");
@@ -872,6 +880,12 @@ export function createTrackingController({ request, escapeHtml, win = window }) 
   let others = null;
   let shown = PAGE;
   let busy = false;
+  // Whose list `mine` is, so a list left from another sign-in on this page is never shown.
+  let ownerId = null;
+  let loadTicket = 0;
+  let searchTimer = null;
+  // The views on screen by product code, for filling 「條款與明細」 on opening.
+  let onScreen = new Map();
 
   function setBusy(value) {
     busy = value;
@@ -946,25 +960,52 @@ export function createTrackingController({ request, escapeHtml, win = window }) 
       const cards = sortGroup(group.views, sortSelect.value).slice(0, budget);
       budget -= cards.length;
       html.push(`<h3 class="tracking-group">${escapeHtml(group.label)}<span>${group.views.length} 檔</span></h3>${cards
-        .map(view => trackingCardHtml(view, { asOf: mine.asOf, escapeHtml, tracked: mine.tracked.has(view.productCode) })).join("")}`);
+        .map(view => trackingCardHtml(view, { asOf: mine.asOf, escapeHtml, tracked: mine.tracked.has(view.productCode), lazyDetails: true })).join("")}`);
     }
+    onScreen = new Map(views.map(view => [view.productCode, view]));
     listBox.innerHTML = html.join("");
     moreButton.hidden = views.length <= shown;
     moreButton.textContent = `顯示更多（還有 ${views.length - shown} 檔）`;
     if (mine.missingCodes?.length) statusText.textContent = `下列代號已不在商品目錄中：${mine.missingCodes.join("、")}。`;
   }
 
+  function fillDetails(details) {
+    const view = details?.dataset.trackingDetails ? onScreen.get(details.dataset.trackingDetails) : null;
+    if (!view || !mine) return;
+    delete details.dataset.trackingDetails;
+    details.insertAdjacentHTML("beforeend", trackingDetailsHtml(view, {
+      asOf: mine.asOf, escapeHtml, tracked: mine.tracked.has(view.productCode)
+    }));
+  }
+
+  // A list already on screen stays there while a newer one is read, and is left alone when nothing
+  // changed, so opening the dialog again neither blanks it nor loses the scroll position.
   async function load() {
+    const ticket = ++loadTicket;
+    const user = getUser()?.id ?? null;
+    if (user !== ownerId) { mine = null; others = null; ownerId = user; }
+    const before = mine ? mine.source : null;
     errorText.textContent = "";
-    listBox.innerHTML = `<p class="backend-rfq-empty">載入中…</p>`;
+    if (mine) listBox.setAttribute("aria-busy", "true");
+    else listBox.innerHTML = `<p class="backend-rfq-empty">載入中…</p>`;
+    const wantsAll = filter === "SOON" && allToggle.checked;
     try {
-      const list = await request("/lifecycle/watchlist");
-      mine = { ...list, tracked: new Set(list.products.map(view => view.productCode)) };
-      others = null;
-      if (filter === "SOON" && allToggle.checked) others = await request("/lifecycle/maturing?scope=all");
+      const [list, all] = await Promise.all([
+        request("/lifecycle/watchlist"),
+        wantsAll ? request("/lifecycle/maturing?scope=all") : null
+      ]);
+      if (ticket !== loadTicket) return;
+      const source = JSON.stringify([list, all]);
+      if (source === before) return;
+      mine = { ...list, source, tracked: new Set(list.products.map(view => view.productCode)) };
+      others = all;
     } catch (error) {
-      mine = null;
-      errorText.textContent = error instanceof Error ? error.message : "無法載入商品追蹤。";
+      if (ticket !== loadTicket) return;
+      const message = error instanceof Error ? error.message : "無法載入商品追蹤。";
+      errorText.textContent = mine ? `${message}（畫面為先前載入的資料）` : message;
+      if (mine) return;
+    } finally {
+      if (ticket === loadTicket) listBox.removeAttribute("aria-busy");
     }
     render();
   }
@@ -1031,7 +1072,12 @@ export function createTrackingController({ request, escapeHtml, win = window }) 
     if (!codes) { errorText.textContent = "檔案中找不到「商品代號」欄，也沒有可辨識的商品代號。"; return; }
     await addCodes(codes, `匯入 ${file.name}`);
   });
+  // The click comes before the section opens, so it opens already filled; toggle covers the browser
+  // opening it by itself (find in page) and does not bubble, hence the capture.
+  listBox.addEventListener("toggle", event => fillDetails(event.target), true);
   listBox.addEventListener("click", event => {
+    const summary = event.target.closest?.("summary");
+    if (summary) { fillDetails(summary.parentElement); return; }
     const remove = event.target.closest?.("[data-tracking-remove]");
     if (remove) { void removeCodes({ codes: [remove.dataset.trackingRemove] }); return; }
     const follow = event.target.closest?.("[data-tracking-follow]");
@@ -1051,7 +1097,10 @@ export function createTrackingController({ request, escapeHtml, win = window }) 
     if (allToggle.checked && others === null) void load();
     else render();
   });
-  searchInput.addEventListener("input", () => { shown = PAGE; render(); });
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { shown = PAGE; render(); }, SEARCH_DELAY_MS);
+  });
   issuerSelect.addEventListener("change", () => { shown = PAGE; render(); });
   sortSelect.addEventListener("change", () => render());
   moreButton.addEventListener("click", () => { shown += PAGE; render(); });
