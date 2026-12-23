@@ -2,7 +2,9 @@
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://static.cloudflareinsights.com 'sha256-lsu00LKHjl2zDFDak80IJLQ2NmApVLbxxjGzL5dHAeQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://api.yintsun66.com https://cloudflareinsights.com; frame-src 'self' blob: https://www.tradingview-widget.com; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, noai, noimageai" />
     <title>FCN / DAC 詢價系統使用說明</title>
     <link rel="icon" href="./icon.svg?v=icon-v1" type="image/svg+xml" />
     <link rel="icon" href="./icon-32.png?v=icon-v1" sizes="32x32" type="image/png" />
@@ -14,21 +16,7 @@
       href="./styles-dark.css?v=daily-closes-v1"
       media="(prefers-color-scheme: dark)"
     />
-    <script>
-      /* Honours the choice made on the quote page. No picker here — one place to set it is enough,
-         and this page is reached from that one. */
-      (function () {
-        try {
-          var stored = localStorage.getItem("fcn-theme");
-          if (stored !== "light" && stored !== "dark") return;
-          document.documentElement.dataset.theme = stored;
-          document.getElementById("darkSheet").media = stored === "dark" ? "all" : "not all";
-          document.documentElement.style.colorScheme = stored;
-        } catch (err) {
-          /* OS setting stays in charge. */
-        }
-      })();
-    </script>
+    <script>(function(){try{var e=localStorage.getItem("fcn-theme");if(e!=="light"&&e!=="dark")return;document.documentElement.dataset.theme=e,document.getElementById("darkSheet").media=e==="dark"?"all":"not all",document.documentElement.style.colorScheme=e}catch{}})();</script>
   </head>
   <body>
     <main class="guide-shell">
@@ -73,29 +61,6 @@
         </ul>
       </section>
 
-      <section class="guide-section">
-        <h2>快速操作：自動比價版</h2>
-        <ol>
-          <li>以五碼行編登入。首次使用請先申請帳號（填分行名稱、五碼行編、密碼），待管理者核准。忘記密碼時，在登入畫面按「忘記密碼」並輸入行編，密碼會重置為 12 個 0；請在 30 分鐘內登入並立即設定新密碼。全站每天可重置的次數有上限，用完後請聯絡管理者。</li>
-          <li>輸入交易條件，方式與靜態版相同。卡片模式另有<strong>「語音」</strong>：按卡片右上角的「語音」說出條件（例如「NVDA、TSLA，六個月，執行價八十，KO 一百，求配息」），畫面會先列出將套用的變更，按「套用」才會填入卡片，不會自動送出。<strong>沒有說到的條件一律用預設值</strong>：美元、6 個月、保息 1 個月、KO Daily Memory 100、沒有 KI、Upfront 98（手收 2%），卡片上原本是別的值也會被換掉；要用別的值就一起說出來，求值欄位不會被填。只想改一格時，直接在卡片上改比較快。語音由本系統的 Cloudflare 帳號辨識（也可改用瀏覽器內建辨識），錄音與辨識文字都不保存；你在文字框改正的念法會記在自己帳號的「我的用語」，可隨時刪除。表格模式沒有語音。</li>
-          <li>勾選要詢價的發行機構。畫面會顯示<strong>選取家數</strong>與<strong>實際寄出封數</strong>；BNP、MS、JPM、巴克萊共用同一種郵件格式，會合併為一封信寄出。常用 1～3 家可按「儲存目前組合」，之後按「套用我的快速組合」一次勾選。</li>
-          <li>送出後系統一次完成建立、驗證與寄送，直接進入詢價流程。</li>
-          <li>回覆期間可看到<strong>暫定排名</strong>，數值仍會變動，不會建立正式排名，也不能產報價圖。等待畫面同時會回顯每筆交易送出的商品條件，<strong>Upfront / NotePrice 置於最前</strong>，不需離開畫面就能核對。</li>
-          <li>回覆期結束後建立<strong>正式排名</strong>：自動顯示前四名，第五名由使用者從其餘有效機構自選。</li>
-          <li>在發行機構旁點選「產出報價圖」；圖片在自己的瀏覽器產生，會先顯示預覽，電腦可另開頁面存檔，手機或平板長按圖片儲存。</li>
-        </ol>
-        <ul>
-          <li><strong>比價結果有兩種檢視。</strong>「卡片」為每筆交易一張，提供報價圖、市場與風險分析及第五名自選；「表格」為每筆交易一列，<strong>第 1～4 名的發行機構與報價緊接在交易代碼之後、置於最左側</strong>，其後才是與輸入表格相同順序的商品條件，適合多筆交易橫向比較。切換方式記在本瀏覽器。求值的那一欄刻意留白，兩種檢視都顯示為「詢價中」，代表那是本次請發行機構報價的欄位，不是漏填。</li>
-          <li><strong>只有勾選的機構會進入比價。</strong>由於部分機構共用同一封信，未勾選者仍可能回信，這類回覆會保留供稽核，但不會進入暫定排名、正式排名、自選第五名或報價圖。<strong>想比價的機構務必勾選。</strong></li>
-          <li><strong>「再詢一次」</strong>出現在「我的詢價」中已結束的詢價卡片上。按下後會把該筆詢價的原始條件重新填回輸入表格，並勾選當初選擇的發行機構；<strong>Trade Date 會改成今天</strong>（週末則為下一個營業日），當初求值的那一欄仍然留白，所以是用相同條件重新詢一次價，而不是把上次的報價填進去。系統<strong>不會自動送出</strong>，請確認條件後自行按「發送詢價條件」。載入會覆蓋目前表格的內容，畫面下方會出現「復原」可還原。</li>
-          <li><strong>儲存詢價</strong>：「我的詢價」中已完成的詢價可按「儲存」並命名（最多 40 字），之後在「已儲存」分頁按「再詢一次」即可用相同條件重新填表；每人最多保留 50 筆，可「改名」或移除，移除不影響原本的詢價與結果。</li>
-          <li>「我的詢價」卡片上的「刪除」只是不再顯示於自己的清單，詢價紀錄仍會保留。</li>
-          <li><strong>晚到的報價</strong>不會改動已成立的排名；需要納入時可建立新的排名版本，舊版本永久保留。</li>
-          <li><strong>詢價上限</strong>：一般帳號每小時最多送出 20 張詢價、每天最多 40 張；達到上限時畫面會說明，需要時請聯絡管理者。</li>
-          <li><strong>暫停與限制</strong>：管理者可暫停整個詢價系統或個別發行機構，被暫停的機構會標示「暫停詢價」而無法勾選；部分標的列為不得連結，送出時會提示。</li>
-          <li>正式排名的前四名或自選第五名，可另開「市場與風險分析」頁。該頁的參考現價欄位若留空，會自動帶入<strong>前一個已收盤美股交易日的收盤價</strong>（非即時報價），並標示資料來源與日期；此數值只存在目前瀏覽器，不會改變排名、寄件內容或報價圖。</li>
-        </ul>
-      </section>
 
       <section class="guide-section">
         <h2>手機與平板</h2>

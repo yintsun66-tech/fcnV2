@@ -2,7 +2,9 @@
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://static.cloudflareinsights.com 'sha256-5+Ur5/KPmfALH+sncLm7WhwpZWilsprWHXPVUBAuiZ0=' 'sha256-6Stdmj1xFxa08yP40QHN83sG2TjNhc5o6MCLW+qBCUg=' 'sha256-rJhUGu22NvYTRae/shQ1ZOtCiYZ1TQ/ZK7K3GjTGTwM='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://api.yintsun66.com https://cloudflareinsights.com; frame-src 'self' blob: https://www.tradingview-widget.com; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex, noai, noimageai" />
     <meta name="theme-color" content="#0b4a6f" />
     <title>FCN / DAC 詢價條件</title>
     <link rel="icon" href="./icon.svg?v=icon-v1" type="image/svg+xml" />
@@ -15,40 +17,8 @@
       href="./styles-dark.css?v=daily-closes-v1"
       media="(prefers-color-scheme: dark)"
     />
-    <script>
-      /* Runs before first paint so a stored choice never shows as a flash of the other theme.
-         Deliberately not in app.js: the quoting flow must not gain a new failure mode, and this
-         has to execute during head parsing, before the module scripts load. */
-      (function () {
-        try {
-          var stored = localStorage.getItem("fcn-theme");
-          if (stored !== "light" && stored !== "dark") stored = "auto";
-          document.documentElement.dataset.theme = stored;
-          if (stored !== "auto") {
-            document.getElementById("darkSheet").media = stored === "dark" ? "all" : "not all";
-            document.documentElement.style.colorScheme = stored;
-          }
-        } catch (err) {
-          /* Private mode can throw on localStorage; the OS setting stays in charge. */
-        }
-      })();
-    </script>
-    <script>
-      /* ADR 0090: the entry view (表格 or 卡片) before first paint, so a phone never flashes the table
-         first: the stored choice, else cards on a narrow screen. app.js loads the cards module. */
-      (function () {
-        var view = null;
-        try {
-          view = localStorage.getItem("fcn-quote-app.entry-view.v1");
-        } catch (err) {
-          /* Private mode: fall back to the screen width. */
-        }
-        if (view !== "cards" && view !== "table") {
-          view = window.matchMedia && window.matchMedia("(max-width: 760px)").matches ? "cards" : "table";
-        }
-        document.documentElement.dataset.entryView = view;
-      })();
-    </script>
+    <script>(function(){try{var e=localStorage.getItem("fcn-theme");e!=="light"&&e!=="dark"&&(e="auto"),document.documentElement.dataset.theme=e,e!=="auto"&&(document.getElementById("darkSheet").media=e==="dark"?"all":"not all",document.documentElement.style.colorScheme=e)}catch{}})();</script>
+    <script>(function(){var e=null;try{e=localStorage.getItem("fcn-quote-app.entry-view.v1")}catch{}e!=="cards"&&e!=="table"&&(e=window.matchMedia&&window.matchMedia("(max-width: 760px)").matches?"cards":"table"),document.documentElement.dataset.entryView=e})();</script>
   </head>
   <body>
     <main class="app-shell">
@@ -237,7 +207,7 @@
         <label for="staticBranchName">分行名稱</label>
         <input id="staticBranchName" name="branchName" autocomplete="organization" maxlength="30" placeholder="例如：營業部或信義分行" required />
         <label for="staticEmployeeNumber">五碼行編</label>
-        <input id="staticEmployeeNumber" name="employeeNumber" inputmode="numeric" autocomplete="off" pattern="[0-9]{5}" minlength="5" maxlength="5" placeholder="例如：14053" required />
+        <input id="staticEmployeeNumber" name="employeeNumber" inputmode="numeric" autocomplete="off" pattern="[0-9]{5}" minlength="5" maxlength="5" placeholder="例如：12345" required />
         <p id="staticIdentityError" class="email-clipboard-status" data-state="error" hidden aria-live="polite"></p>
         <div class="dialog-actions">
           <button type="submit" class="primary">儲存並開始詢價</button>
@@ -322,39 +292,7 @@
     <script type="module" src="./market-holidays.mjs?v=market-holidays-v1"></script>
     <script type="module" src="./app.js?v=cohr-un-v1"></script>
     <script type="module" src="./earnings-advisory.mjs?v=undo-resume-v1"></script>
-    <script type="module">
-      if (location.hostname === "app.yintsun66.com" || new URLSearchParams(location.search).get("backend") === "1") {
-        import("./backend-client.js?v=face-amount-v1");
-      }
-    </script>
-    <script>
-      /* Picker wiring. Touches nothing but the stylesheet's media attribute, the root dataset and
-         one localStorage key, so no path through the quoting flow can be affected. */
-      (function () {
-        var sheet = document.getElementById("darkSheet");
-        var buttons = document.querySelectorAll(".theme-switch [data-theme-choice]");
-        function apply(choice) {
-          document.documentElement.dataset.theme = choice;
-          sheet.media = choice === "auto" ? "(prefers-color-scheme: dark)" : choice === "dark" ? "all" : "not all";
-          document.documentElement.style.colorScheme = choice === "auto" ? "" : choice;
-          buttons.forEach(function (b) {
-            b.setAttribute("aria-pressed", String(b.dataset.themeChoice === choice));
-          });
-        }
-        buttons.forEach(function (b) {
-          b.addEventListener("click", function () {
-            var choice = b.dataset.themeChoice;
-            apply(choice);
-            try {
-              if (choice === "auto") localStorage.removeItem("fcn-theme");
-              else localStorage.setItem("fcn-theme", choice);
-            } catch (err) {
-              /* Choice still applies for this page view. */
-            }
-          });
-        });
-        apply(document.documentElement.dataset.theme || "auto");
-      })();
-    </script>
+    
+    <script>(function(){var n=document.getElementById("darkSheet"),a=document.querySelectorAll(".theme-switch [data-theme-choice]");function o(e){document.documentElement.dataset.theme=e,n.media=e==="auto"?"(prefers-color-scheme: dark)":e==="dark"?"all":"not all",document.documentElement.style.colorScheme=e==="auto"?"":e,a.forEach(function(t){t.setAttribute("aria-pressed",String(t.dataset.themeChoice===e))})}a.forEach(function(e){e.addEventListener("click",function(){var t=e.dataset.themeChoice;o(t);try{t==="auto"?localStorage.removeItem("fcn-theme"):localStorage.setItem("fcn-theme",t)}catch{}})}),o(document.documentElement.dataset.theme||"auto")})();</script>
   </body>
 </html>
