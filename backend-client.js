@@ -2219,7 +2219,7 @@ ${resultsTableMarkup({ trades }, rankLimit, SHEET_OMITTED_COLUMNS, "排名請見
   // reads the central lifecycle record, so the user keeps only a list of product codes.
   function loadTrackingController() {
     if (!trackingControllerPromise) {
-      trackingControllerPromise = import("./backend-tracking.mjs?v=page-switching-v1")
+      trackingControllerPromise = import("./backend-tracking.mjs?v=face-amount-v1")
         .then(({ createTrackingController }) => createTrackingController({ request, escapeHtml, getUser: () => state.user }))
         .catch(error => {
           trackingControllerPromise = null;

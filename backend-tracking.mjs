@@ -6,9 +6,10 @@
 //
 // ADR 0093: each card answers four questions in a fixed order, one line each — when it ends, what it
 // pays, when it can leave early, and which stock it could deliver — with the terms, the prices per
-// underlying and the coupon schedule folded into a details section. Amounts are per 10,000 of
+// underlying and the coupon schedule folded into a details section. Amounts are per face amount of
 // principal. The list groups by the month a product ends; status chips, a search box and an issuer
-// filter replace the old tabs (「未來兩個月到期」 is now a chip).
+// filter replace the old tabs (「未來兩個月到期」 is now a chip). ADR 0100: the principal depends on the
+// currency — 1,000,000 JPY, 100,000 ZAR and RMB, 10,000 otherwise.
 
 // ---------------------------------------------------------------------------------------------
 // Pure helpers (tested in backend/test/backend-tracking.test.ts)
@@ -16,11 +17,38 @@
 const CODE = /^[A-Z0-9]{2,12}$/u;
 const CODE_HEADERS = ["商品代號", "產品編號", "商品代碼", "產品代號"];
 
-/** The principal the card's amounts are counted on. */
+/** The principal the card's amounts are counted on: USD, EUR, GBP, AUD, CAD and any other currency. */
 export const FACE_AMOUNT = 10_000;
+
+// ADR 0100 (user rule 2026-12-23): the smallest amount a product is sold in, by its currency —
+// 1,000,000 JPY, 100,000 ZAR, 100,000 RMB (CNH offshore, CNY onshore); everything else 10,000.
+const FACE_AMOUNTS = Object.freeze({ JPY: 1_000_000, ZAR: 100_000, CNH: 100_000, CNY: 100_000 });
+
+function currencyCode(currency) {
+  return String(currency ?? "").trim().toUpperCase();
+}
+
+/** ADR 0100: the principal a product's amounts are counted on, by its currency. */
+export function faceAmount(currency) {
+  return FACE_AMOUNTS[currencyCode(currency)] ?? FACE_AMOUNT;
+}
+
+/** The face amount with its currency, for the notes that state it: "1,000,000 JPY", "10,000 USD". */
+export function faceText(currency) {
+  const code = currencyCode(currency);
+  return [faceAmount(code).toLocaleString("en-US"), code].filter(Boolean).join(" ");
+}
+
+/** The summary's note: each currency shown with its face amount, smallest first. */
+export function faceSummary(views) {
+  const codes = [...new Set((views ?? []).map(view => currencyCode(view.currency)).filter(Boolean))]
+    .sort((left, right) => faceAmount(left) - faceAmount(right) || left.localeCompare(right));
+  return codes.length ? codes.map(faceText).join("、") : FACE_AMOUNT.toLocaleString("en-US");
+}
 
 // One formatter for every amount: toLocaleString builds a new one on each call.
 const AMOUNT_FORMAT = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const YEN_FORMAT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 /** Codes typed or pasted: separated by spaces, commas, semicolons or new lines. */
 export function splitCodes(text) {
@@ -94,11 +122,15 @@ export function formatPct(value, places = 2) {
   return typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(places)}%` : "—";
 }
 
-/** A percentage of principal as an amount on FACE_AMOUNT: 3.3333 → "333.33", 100.7727 → "10,077.27". */
-export function formatAmount(pct) {
+/**
+ * A percentage of principal as an amount on the face amount of `currency` (ADR 0100):
+ * 3.3333 → "333.33", 100.7727 → "10,077.27"; in JPY, on 1,000,000 and in whole yen, 3.3333 → "33,333".
+ */
+export function formatAmount(pct, currency) {
   if (typeof pct !== "number" || !Number.isFinite(pct)) return "—";
-  const amount = Math.round(pct * FACE_AMOUNT) / 100;
-  return AMOUNT_FORMAT.format(amount);
+  const face = faceAmount(currency);
+  if (currencyCode(currency) === "JPY") return YEN_FORMAT.format(Math.round(pct * face / 100));
+  return AMOUNT_FORMAT.format(Math.round(pct * face) / 100);
 }
 
 function formatPeriods(value) {
@@ -270,11 +302,11 @@ function latestDayAccrues(view) {
   return legs.every(leg => leg.close >= leg.strike);
 }
 
-function paidText(coupon) {
+function paidText(coupon, currency) {
   if (!(coupon.periodsPaid > 0)) return "尚未領息";
   return coupon.paidPct === null
     ? `已領 ${coupon.periodsPaid} 期（部分金額未計）`
-    : `已領 ${formatPeriods(coupon.periodsPaid)} 期共 ${formatAmount(coupon.paidPct)}（${formatPct(coupon.paidPct)}）`;
+    : `已領 ${formatPeriods(coupon.periodsPaid)} 期共 ${formatAmount(coupon.paidPct, currency)}（${formatPct(coupon.paidPct)}）`;
 }
 
 /**
@@ -289,28 +321,28 @@ export function accrualCouponLine(view) {
   if (current && !(nextDecided && coupon.nextPaymentDate < current.paymentDate)) {
     const parts = [
       `已過 ${current.counted}/${current.N} 天${current.counted > current.n ? `，${current.counted - current.n} 天未達轉換價` : ""}`,
-      `${formatShortDate(current.paymentDate)} 付，全期達標最多 ${formatAmount(current.maxPct)}`
+      `${formatShortDate(current.paymentDate)} 付，全期達標最多 ${formatAmount(current.maxPct, view.currency)}`
     ];
     if (current.omitted) parts.push(`缺 ${current.omitted} 天收盤（不計）`);
     if (current.near) parts.push(`${current.near} 天距轉換價不到 0.5%`);
-    parts.push(paidText(coupon), annual, staleNote(view));
+    parts.push(paidText(coupon, view.currency), annual, staleNote(view));
     const accrues = latestDayAccrues(view);
     return {
-      main: `本期已累積 ${formatAmount(current.minPct)}（${current.n}/${current.N} 天）`,
+      main: `本期已累積 ${formatAmount(current.minPct, view.currency)}（${current.n}/${current.N} 天）`,
       chip: accrues === null ? null : accrues ? { text: "最新一日計息", level: "safe" } : { text: "最新一日未計息", level: "warn" },
       note: parts.filter(Boolean).join(" · ")
     };
   }
-  if (!coupon.nextPaymentDate) return { main: "已無未付配息", note: [paidText(coupon), annual].join(" · ") };
+  if (!coupon.nextPaymentDate) return { main: "已無未付配息", note: [paidText(coupon, view.currency), annual].join(" · ") };
   const note = paymentNote(view, coupon.nextPaymentDate);
   const main = nextDecided
-    ? `下次 ${formatShortDate(coupon.nextPaymentDate)} 領 ${formatAmount(coupon.nextPaymentPct)}（${formatPct(coupon.nextPaymentPct)}）`
+    ? `下次 ${formatShortDate(coupon.nextPaymentDate)} 領 ${formatAmount(coupon.nextPaymentPct, view.currency)}（${formatPct(coupon.nextPaymentPct)}）`
     : `下次 ${formatShortDate(coupon.nextPaymentDate)} 配息，金額依每日計息`;
   const parts = [];
   if (note === "保證") parts.push(`保證配息，第 ${coupon.guaranteedPeriods + 1} 期起每日計息`);
   else if (note) parts.push(`計息 ${note}`);
-  if (current) parts.push(`本期已累積 ${formatAmount(current.minPct)}（${current.n}/${current.N} 天）`);
-  parts.push(accrualMissingText(coupon), paidText(coupon), annual);
+  if (current) parts.push(`本期已累積 ${formatAmount(current.minPct, view.currency)}（${current.n}/${current.N} 天）`);
+  parts.push(accrualMissingText(coupon), paidText(coupon, view.currency), annual);
   return { main, note: parts.filter(Boolean).join(" · ") };
 }
 
@@ -324,10 +356,10 @@ export function couponLine(view) {
   }
   if (coupon.basis !== "ESTIMATED") return { main: "配息資料不足", note: annual };
   const main = coupon.nextPaymentDate
-    ? `下次 ${formatShortDate(coupon.nextPaymentDate)} 領 ${formatAmount(coupon.nextPaymentPct)}（${formatPct(coupon.nextPaymentPct)}）`
+    ? `下次 ${formatShortDate(coupon.nextPaymentDate)} 領 ${formatAmount(coupon.nextPaymentPct, view.currency)}（${formatPct(coupon.nextPaymentPct)}）`
     : "已無未付配息";
   const paid = coupon.periodsPaid > 0
-    ? `已領 ${formatPeriods(coupon.periodsPaid)} 期共 ${formatAmount(coupon.paidPct)}（${formatPct(coupon.paidPct)}）`
+    ? `已領 ${formatPeriods(coupon.periodsPaid)} 期共 ${formatAmount(coupon.paidPct, view.currency)}（${formatPct(coupon.paidPct)}）`
     : "尚未領息";
   return { main, note: [paid, annual].join(" · ") };
 }
@@ -345,9 +377,9 @@ function accrualText(knocked) {
 }
 
 /** 領回 and what a KO pays: principal and the KO period's coupon; a daily accrual's days so far are a floor (ADR 0095). */
-function knockOutPays(knocked) {
+function knockOutPays(knocked, currency) {
   if (typeof knocked.couponPct !== "number") return "領回本金＋當期累積配息";
-  return `領回${knocked.atLeast ? "至少" : ""} ${formatAmount(100 + knocked.couponPct)}（${accrualText(knocked)}）`;
+  return `領回${knocked.atLeast ? "至少" : ""} ${formatAmount(100 + knocked.couponPct, currency)}（${accrualText(knocked)}）`;
 }
 
 /** Which underlyings the product still waits on, farthest from their KO price first. */
@@ -372,7 +404,7 @@ export function exitLine(view, asOf) {
   const prices = view.prices;
   if (prices?.status === "KO" && prices.koDate) {
     const knocked = prices.knockOut ?? {};
-    const pays = typeof knocked.couponPct === "number" ? `，可領 ${formatAmount(100 + knocked.couponPct)}（${accrualText(knocked)}）`
+    const pays = typeof knocked.couponPct === "number" ? `，可領 ${formatAmount(100 + knocked.couponPct, view.currency)}（${accrualText(knocked)}）`
       : view.coupon?.basis === "ACCRUAL" ? "，可領本金＋當期累積配息" : "";
     const parts = [`預估 ${formatShortDate(knocked.paymentDate)} 出場${pays}`, "以發行機構通知為準"];
     if (!prices.certain) parts.push("當天收盤距 KO 價不到 0.5%");
@@ -392,7 +424,7 @@ export function exitLine(view, asOf) {
     : `最早 ${formatShortDate(exit.nextObservationDate)} 可出場（${every}觀察）`;
   const knocked = exit.ifKnockedOut;
   const pays = knocked
-    ? `若${guaranteed ? "首日" : "當日"} KO，${formatShortDate(knocked.paymentDate)} ${knockOutPays(knocked)}`
+    ? `若${guaranteed ? "首日" : "當日"} KO，${formatShortDate(knocked.paymentDate)} ${knockOutPays(knocked, view.currency)}`
     : "";
   const legs = priceLegs(view);
   if (legs) {
@@ -445,7 +477,7 @@ export function conversionLine(view) {
   const knockedIn = !knockIn || (akiType && touched !== null) || worst.close <= worst.ki;
   const delivers = knockedIn && worst.strike !== null && worst.close < worst.strike;
   const today = delivers
-    ? `若今日到期：接 ${symbol} 約 ${(FACE_AMOUNT / worst.strike).toFixed(2)} 股，約當面額 ${formatPct(worst.close / worst.strike * 100, 1)}`
+    ? `若今日到期：接 ${symbol} 約 ${(faceAmount(view.currency) / worst.strike).toFixed(2)} 股，約當面額 ${formatPct(worst.close / worst.strike * 100, 1)}`
     : "若今日到期：還本";
   const parts = [today];
   if (second) parts.push(`次弱 ${shortSymbol(second.underlying)} 距下限 ${formatSigned(second.toFloor)}`);
@@ -477,7 +509,7 @@ export function paidLine(view) {
     const annual = `年息 ${termPct(coupon.annualPct)}`;
     if (coupon.pendingPeriods > 0) {
       return {
-        main: `已知 ${formatAmount(coupon.knownPct)}（${formatPct(coupon.knownPct)}），另 ${coupon.pendingPeriods} 期金額未計`,
+        main: `已知 ${formatAmount(coupon.knownPct, view.currency)}（${formatPct(coupon.knownPct)}），另 ${coupon.pendingPeriods} 期金額未計`,
         note: [accrualMissingText(coupon) || "計息天數不足", annual].join(" · ")
       };
     }
@@ -485,12 +517,12 @@ export function paidLine(view) {
       ? `年化約 ${formatPct(coupon.knownPct / held * 365)}`
       : "";
     return {
-      main: `共領 ${coupon.periodsTotal} 期 ${formatAmount(coupon.knownPct)}（${formatPct(coupon.knownPct)}）`,
+      main: `共領 ${coupon.periodsTotal} 期 ${formatAmount(coupon.knownPct, view.currency)}（${formatPct(coupon.knownPct)}）`,
       note: [yearly, "每日計息", annual].filter(Boolean).join(" · ")
     };
   }
   if (coupon.basis !== "ESTIMATED") return couponLine(view);
-  const main = `共領 ${formatPeriods(coupon.periodsTotal)} 期 ${formatAmount(coupon.totalPct)}（${formatPct(coupon.totalPct)}）`;
+  const main = `共領 ${formatPeriods(coupon.periodsTotal)} 期 ${formatAmount(coupon.totalPct, view.currency)}（${formatPct(coupon.totalPct)}）`;
   const yearly = view.outcome !== "MATURED_CONVERTED" && Number.isFinite(held) && held > 0
     ? `年化約 ${formatPct(coupon.totalPct / held * 365)}`
     : "";
@@ -502,25 +534,25 @@ export function paidLine(view) {
  * deliver the count rounded down to a whole share and pay the fraction in cash at the final
  * valuation close. A Tokyo listing gets no count: JPM and SG round to the trading unit instead.
  */
-export function deliveredSharesRemark(conversion) {
+export function deliveredSharesRemark(conversion, currency) {
   const rule = "依產品說明書股數無條件捨去至整數";
   const strike = conversion?.strikePrice;
   if (typeof strike !== "number" || !(strike > 0) || / JT$/u.test(String(conversion.underlying ?? "").trim())) {
     return `${rule}，零股以最後評價日收盤價折算現金`;
   }
-  const ratio = Math.round(FACE_AMOUNT / strike * 10_000) / 10_000;
+  const ratio = Math.round(faceAmount(currency) / strike * 10_000) / 10_000;
   const whole = Math.floor(ratio);
   const fraction = Math.round((ratio - whole) * 10_000) / 10_000;
   if (fraction === 0) return `${rule}：實際交付 ${whole} 股`;
   return `${rule}：實際交付 ${whole} 股，零股 ${fraction.toFixed(fraction >= 0.005 ? 2 : 4)} 股以最後評價日收盤價折算現金`;
 }
 
-/** The 接股 line of a product that converted: which stock, how many shares per 10,000, and their value. */
+/** The 接股 line of a product that converted: which stock, how many shares per face amount (ADR 0100), and their value. */
 export function deliveredLine(view) {
   const conversion = view.conversion ?? {};
   const stock = conversion.underlying ? shortSymbol(conversion.underlying) : "標的待確認";
   const shares = typeof conversion.strikePrice === "number" && conversion.strikePrice > 0
-    ? `每 ${FACE_AMOUNT.toLocaleString("en-US")} 約 ${(FACE_AMOUNT / conversion.strikePrice).toFixed(2)} 股`
+    ? `每 ${faceAmount(view.currency).toLocaleString("en-US")} 約 ${(faceAmount(view.currency) / conversion.strikePrice).toFixed(2)} 股`
     : "";
   const parts = [];
   if (typeof conversion.strikePrice === "number") parts.push(`轉換價 ${conversion.strikePrice}`);
@@ -528,7 +560,7 @@ export function deliveredLine(view) {
   else if (typeof conversion.valuePct === "number") {
     parts.push(`轉換時收盤 ${conversion.priceAtConversion}，價值約面額 ${formatPct(conversion.valuePct, 1)}`);
   }
-  return { main: [stock, shares].filter(Boolean).join(" · "), remark: deliveredSharesRemark(conversion), note: parts.join(" · ") };
+  return { main: [stock, shares].filter(Boolean).join(" · "), remark: deliveredSharesRemark(conversion, view.currency), note: parts.join(" · ") };
 }
 
 /** One sentence on where the product stands, and where its principal went. */
@@ -835,10 +867,10 @@ export function trackingDetailsHtml(view, { asOf, escapeHtml, tracked = true }) 
   // ADR 0095: a daily accrual's rows say what decided each coupon (保證, n/N 天, 計息中).
   const accrual = view.coupon?.basis === "ACCRUAL";
   const paymentRows = payments.map(([date, pct, note], index) => `<tr class="${date <= asOf ? "is-paid" : ""}"><td>${index + 1}</td>
-      <td>${e(formatDate(date))}</td>${accrual ? `<td>${e(note || "—")}</td>` : ""}<td>${e(formatAmount(pct))}</td><td>${e(formatPct(pct))}</td><td>${date <= asOf ? "已領" : "未到"}</td></tr>`).join("");
+      <td>${e(formatDate(date))}</td>${accrual ? `<td>${e(note || "—")}</td>` : ""}<td>${e(formatAmount(pct, view.currency))}</td><td>${e(formatPct(pct))}</td><td>${date <= asOf ? "已領" : "未到"}</td></tr>`).join("");
   const paymentNoteText = accrual
-    ? `前 ${view.coupon.guaranteedPeriods} 期保證配息；之後每期＝年息 ÷ 12 × 達標天數 ÷ 當期交易日數，達標指所有標的收盤都不低於轉換價。週末與交易所休市日不計入天數；交易所臨時停止交易的日子依發行機構條款處理。天數依每日收盤估算${view.coupon.asOf ? `（截至 ${formatDate(view.coupon.asOf)}）` : ""}，金額以面額 ${FACE_AMOUNT.toLocaleString("en-US")} 計；實際以發行機構通知為準。`
-    : `配息依發行日起每月一期估算，金額以面額 ${FACE_AMOUNT.toLocaleString("en-US")} 計；實際以發行機構通知為準。`;
+    ? `前 ${view.coupon.guaranteedPeriods} 期保證配息；之後每期＝年息 ÷ 12 × 達標天數 ÷ 當期交易日數，達標指所有標的收盤都不低於轉換價。週末與交易所休市日不計入天數；交易所臨時停止交易的日子依發行機構條款處理。天數依每日收盤估算${view.coupon.asOf ? `（截至 ${formatDate(view.coupon.asOf)}）` : ""}，金額以面額 ${faceText(view.currency)} 計；實際以發行機構通知為準。`
+    : `配息依發行日起每月一期估算，金額以面額 ${faceText(view.currency)} 計；實際以發行機構通知為準。`;
   const action = tracked
     ? `<button type="button" class="secondary" data-tracking-remove="${e(view.productCode)}">取消追蹤</button>`
     : `<button type="button" class="secondary" data-tracking-follow="${e(view.productCode)}">加入追蹤</button>`;
@@ -942,7 +974,7 @@ export function createTrackingController({ request, escapeHtml, getUser = () => 
       ? `美股收盤截至 ${formatDate(pricedAsOf)}，日股收盤無法自動取得。`
       : "每日收盤價尚未更新，距 KO 與距下限暫不顯示。";
     summaryBox.textContent = mine.products.length || showingAll()
-      ? `${scope}。資料日期 ${formatDate(mine.asOf)}；金額以面額 ${FACE_AMOUNT.toLocaleString("en-US")} 計。${prices}`
+      ? `${scope}。資料日期 ${formatDate(mine.asOf)}；金額以面額 ${faceSummary(views)} 計。${prices}`
       : "";
     if (!views.length) {
       const empty = !mine.products.length && !showingAll()
