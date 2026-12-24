@@ -10,11 +10,11 @@
     <link rel="icon" href="./icon.svg?v=icon-v1" type="image/svg+xml" />
     <link rel="icon" href="./icon-32.png?v=icon-v1" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=icon-v1" />
-    <link rel="stylesheet" href="./styles.css?v=page-switching-v1" />
+    <link rel="stylesheet" href="./styles.css?v=navigation-v1" />
     <link
       id="darkSheet"
       rel="stylesheet"
-      href="./styles-dark.css?v=daily-closes-v1"
+      href="./styles-dark.css?v=navigation-v1"
       media="(prefers-color-scheme: dark)"
     />
     <script>(function(){try{var e=localStorage.getItem("fcn-theme");e!=="light"&&e!=="dark"&&(e="auto"),document.documentElement.dataset.theme=e,e!=="auto"&&(document.getElementById("darkSheet").media=e==="dark"?"all":"not all",document.documentElement.style.colorScheme=e)}catch{}})();</script>
@@ -22,22 +22,21 @@
   </head>
   <body>
     <main class="app-shell">
-      <div class="theme-bar">
-        <span>外觀</span>
-        <div class="theme-switch" role="group" aria-label="外觀模式">
-          <button type="button" data-theme-choice="auto" aria-pressed="true">自動</button>
-          <button type="button" data-theme-choice="light" aria-pressed="false">淺色</button>
-          <button type="button" data-theme-choice="dark" aria-pressed="false">深色</button>
-        </div>
-      </div>
-
       <header class="hero">
         <div>
           <h1>FCN / DAC 詢價條件</h1>
-          <p>以分區條件卡完成每筆交易，填寫、確認與發送都在同一頁完成。</p>
+          <p>填好每筆交易的條件，再按畫面下方的「發送詢價條件」。</p>
           <nav id="backupSites" class="backup-sites" aria-label="備援網址" hidden></nav>
         </div>
-        <div class="quote-count" aria-live="polite"><strong id="quoteCount">1</strong> / 20 筆</div>
+        <div class="hero-side">
+          <a class="hero-link" href="./follow-board.html">跟單專區</a>
+          <a class="hero-link" href="./guide.html" target="_blank" rel="noopener">使用說明</a>
+          <div class="theme-switch" role="group" aria-label="外觀模式">
+            <button type="button" data-theme-choice="auto" aria-pressed="true">自動</button>
+            <button type="button" data-theme-choice="light" aria-pressed="false">淺色</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">深色</button>
+          </div>
+        </div>
       </header>
 
       <aside id="marketHolidayAlert" class="market-holiday-alert" aria-labelledby="marketHolidayTitle" hidden>
@@ -53,70 +52,20 @@
         <ul data-market-holiday-list></ul>
       </aside>
 
-      <section class="notice" aria-label="填寫說明">
-        <strong>求值規則：</strong>表格請先選「求值欄位」，卡片請在價格欄按「求」；該欄會自動留白並鎖定，避免誤填，其餘價格條件都要填寫。
-        <button id="showHelp" type="button" class="link-button">查看詳細規則</button>
-      </section>
-
-      <section class="toolbar" aria-label="交易操作">
-        <div class="toolbar-primary">
-          <button id="sendQuotes" type="button" class="primary">發送詢價條件</button>
-          <button id="generateQuoteImage" type="button" class="quote-image-button">產出報價圖</button>
-          <button id="toolbarMoreToggle" type="button" class="secondary toolbar-more-toggle" aria-expanded="false" aria-controls="toolbarMore">
-            更多 <span aria-hidden="true">•••</span>
-          </button>
-        </div>
-        <div id="toolbarMore" class="toolbar-more">
-          <button id="addRow" type="button" class="secondary">＋ 新增一筆交易</button>
-          <button id="removeRow" type="button" class="secondary">－ 刪除最後一筆</button>
-          <button id="clearSavedDraft" type="button" class="secondary">清除本機暫存</button>
-          <button id="confirmAllQuotes" type="button" class="manual-email-button">手動貼郵件詢價</button>
-          <a class="secondary guide-link" href="./follow-board.html">跟單專區</a>
-          <a class="secondary guide-link" href="./guide.html" target="_blank" rel="noopener">使用說明</a>
-        </div>
-      </section>
-
       <section id="staticIdentityNotice" class="notice" hidden aria-label="靜態版詢價身分">
         <strong>詢價身分：</strong><span id="staticIdentitySummary"></span>
         <button id="editStaticIdentity" type="button" class="link-button">修改</button>
         <span>（只儲存在此瀏覽器，僅供郵件與報價圖追蹤，不代表登入驗證）</span>
       </section>
 
-      <p id="status" class="status" role="status" aria-live="polite"></p>
-
-      <section id="hotlistPanel" class="hotlist-panel" aria-label="市場熱門榜">
-        <details>
-          <summary>美股／日股熱門榜（找交易想法）</summary>
-          <div class="hotlist-body">
-            <p class="hotlist-note">熱門榜由 TradingView 提供，為公開市場行情參考，不構成投資建議，也不會進入詢價條件、正式排名或報價圖。</p>
-            <label class="hotlist-consent">
-              <input type="checkbox" id="hotlistConsent">
-              我了解載入後 TradingView 會收到我的 IP 與瀏覽器資訊；不會傳送行編、分行、詢價內容或報價資料。
-            </label>
-            <div class="hotlist-controls">
-              <label>市場
-                <select id="hotlistMarket">
-                  <option value="us">美股</option>
-                  <option value="japan">日股</option>
-                </select>
-              </label>
-              <span id="hotlistExchanges" class="hotlist-exchanges"></span>
-              <button id="hotlistLoad" type="button" class="secondary">載入即時熱門榜</button>
-              <button id="hotlistUnload" type="button" class="secondary" hidden>卸載</button>
-            </div>
-            <nav id="hotlistScreens" class="hotlist-screens" aria-label="TradingView 排行"></nav>
-            <p id="hotlistStatus" class="hotlist-status" role="status" aria-live="polite"></p>
-            <div id="hotlistWidget" class="hotlist-widget"></div>
-          </div>
-        </details>
-      </section>
-
       <section class="entry-workspace" aria-label="詢價交易條件">
         <header class="entry-workspace-header">
           <div>
-            <p class="eyebrow">TRADE INPUT WORKSPACE</p>
             <h2>交易條件</h2>
-            <p>每筆交易依序填寫基本條件、連結標的、收益條件與風險交割設定。</p>
+            <p>
+              <strong>求值規則：</strong>表格先選「求值欄位」，卡片在價格欄按「求」；該欄會自動留白並鎖定，其餘價格條件都要填寫。
+              <button id="showHelp" type="button" class="link-button">查看詳細規則</button>
+            </p>
             <p class="fixed-terms-summary">固定條件：每月觀察｜OTC Note｜生效日 T+7</p>
           </div>
           <div class="entry-view-switch view-switch" role="group" aria-label="輸入方式">
@@ -136,7 +85,6 @@
             <span id="activeTradeLabel" aria-live="polite">目前：第 1 筆</span>
           </div>
           <div id="tradeShortcuts" class="trade-shortcuts"></div>
-          <p>固定條件已自動套用：每月觀察｜OTC Note｜生效日 T+7</p>
         </nav>
         <div class="table-card">
           <div class="table-scroll">
@@ -168,6 +116,52 @@
           </div>
         </div>
         <section id="entryCards" class="rfq-cards" aria-label="詢價卡"></section>
+        <div class="entry-tools" role="group" aria-label="交易筆數與其他操作">
+          <button id="addRow" type="button" class="secondary">＋ 新增一筆交易</button>
+          <button id="toolbarMoreToggle" type="button" class="secondary toolbar-more-toggle" aria-expanded="false" aria-controls="toolbarMore">
+            其他操作 <span aria-hidden="true">•••</span>
+          </button>
+          <div id="toolbarMore" class="toolbar-more">
+            <button id="removeRow" type="button" class="secondary">－ 刪除最後一筆</button>
+            <button id="clearSavedDraft" type="button" class="secondary">清除本機暫存</button>
+            <button id="confirmAllQuotes" type="button" class="manual-email-button">手動貼郵件詢價</button>
+          </div>
+        </div>
+        <section class="send-bar" aria-label="送出詢價">
+          <p id="status" class="status" role="status" aria-live="polite"></p>
+          <div class="send-bar-row">
+            <p class="send-bar-count" aria-live="polite">共 <strong id="quoteCount">1</strong> / 20 筆</p>
+            <button id="generateQuoteImage" type="button" class="quote-image-button">產出報價圖</button>
+            <button id="sendQuotes" type="button" class="primary">發送詢價條件</button>
+          </div>
+        </section>
+      </section>
+
+      <section id="hotlistPanel" class="hotlist-panel" aria-label="市場熱門榜">
+        <details>
+          <summary>美股／日股熱門榜（找交易想法）</summary>
+          <div class="hotlist-body">
+            <p class="hotlist-note">熱門榜由 TradingView 提供，為公開市場行情參考，不構成投資建議，也不會進入詢價條件、正式排名或報價圖。</p>
+            <label class="hotlist-consent">
+              <input type="checkbox" id="hotlistConsent">
+              我了解載入後 TradingView 會收到我的 IP 與瀏覽器資訊；不會傳送行編、分行、詢價內容或報價資料。
+            </label>
+            <div class="hotlist-controls">
+              <label>市場
+                <select id="hotlistMarket">
+                  <option value="us">美股</option>
+                  <option value="japan">日股</option>
+                </select>
+              </label>
+              <span id="hotlistExchanges" class="hotlist-exchanges"></span>
+              <button id="hotlistLoad" type="button" class="secondary">載入即時熱門榜</button>
+              <button id="hotlistUnload" type="button" class="secondary" hidden>卸載</button>
+            </div>
+            <nav id="hotlistScreens" class="hotlist-screens" aria-label="TradingView 排行"></nav>
+            <p id="hotlistStatus" class="hotlist-status" role="status" aria-live="polite"></p>
+            <div id="hotlistWidget" class="hotlist-widget"></div>
+          </div>
+        </details>
       </section>
 
       <section id="quotePreviewPanel" class="quote-preview-panel" hidden aria-label="報價圖預覽">
@@ -290,7 +284,7 @@
     </dialog>
 
     <script type="module" src="./market-holidays.mjs?v=market-holidays-v1"></script>
-    <script type="module" src="./app.js?v=cohr-un-v1"></script>
+    <script type="module" src="./app.js?v=navigation-v1"></script>
     <script type="module" src="./earnings-advisory.mjs?v=undo-resume-v1"></script>
     
     <script>(function(){var n=document.getElementById("darkSheet"),a=document.querySelectorAll(".theme-switch [data-theme-choice]");function o(e){document.documentElement.dataset.theme=e,n.media=e==="auto"?"(prefers-color-scheme: dark)":e==="dark"?"all":"not all",document.documentElement.style.colorScheme=e==="auto"?"":e,a.forEach(function(t){t.setAttribute("aria-pressed",String(t.dataset.themeChoice===e))})}a.forEach(function(e){e.addEventListener("click",function(){var t=e.dataset.themeChoice;o(t);try{t==="auto"?localStorage.removeItem("fcn-theme"):localStorage.setItem("fcn-theme",t)}catch{}})}),o(document.documentElement.dataset.theme||"auto")})();</script>
