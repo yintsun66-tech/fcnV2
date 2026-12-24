@@ -9,11 +9,11 @@
     <link rel="icon" href="./icon.svg?v=icon-v1" type="image/svg+xml" />
     <link rel="icon" href="./icon-32.png?v=icon-v1" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=icon-v1" />
-    <link rel="stylesheet" href="./styles.css?v=navigation-v2" />
+    <link rel="stylesheet" href="./styles.css?v=palette-v1" />
     <link
       id="darkSheet"
       rel="stylesheet"
-      href="./styles-dark.css?v=navigation-v1"
+      href="./styles-dark.css?v=palette-v1"
       media="(prefers-color-scheme: dark)"
     />
     <script>(function(){try{var e=localStorage.getItem("fcn-theme");if(e!=="light"&&e!=="dark")return;document.documentElement.dataset.theme=e,document.getElementById("darkSheet").media=e==="dark"?"all":"not all",document.documentElement.style.colorScheme=e}catch{}})();</script>
@@ -47,16 +47,16 @@
         <ol>
           <li>在第一筆交易輸入條件。「交易條件」標題旁可切換<strong>卡片</strong>或<strong>表格</strong>（見下方「卡片與表格」）。</li>
           <li>需要多筆詢價時按交易下方的「＋ 新增一筆交易」，最多 20 筆；新列會複製第 1 筆，可再個別修改。</li>
-          <li>填好後按「發送詢價條件」進行驗證，再選擇詢價對象。這個按鈕固定在畫面最下方，旁邊是「產出報價圖」與目前筆數；缺少的條件與系統訊息也顯示在按鈕上方。</li>
+          <li>填好後按「發送詢價條件」進行驗證，再選擇詢價對象。表單最後有這個按鈕，旁邊是「產出報價圖」與目前筆數；畫面上方也隨時有一個，不必捲到最後。缺少的條件與系統訊息會出現在畫面上方，讀完會自動收起，也可以按「×」關閉。</li>
           <li>系統依詢價對象建立對應主旨與欄位順序的 HTML 表格並先複製到剪貼簿。手機或已設定郵件程式的電腦可選「使用裝置預設郵件程式」；已在同一瀏覽器登入 Zimbra 者，可貼上一次 Zimbra 網址後選「開啟 Zimbra 新郵件」。</li>
           <li>開啟郵件後在本文<strong>貼上</strong>已複製的表格並<strong>自行寄出</strong>。系統無法讀取 Zimbra 登入資料，也不會代替使用者按下寄出；Zimbra 網址只保存在目前瀏覽器。</li>
           <li>選擇多家時，完成目前郵件後回到本頁按「這封已完成，準備下一封」，系統會依序準備各封郵件，全部完成後按「結束流程」。</li>
           <li>點選「產出報價圖」，選擇發行機構後即可下載 PNG 報價卡；發行機構只會顯示在圖片，不會寫入詢價郵件。</li>
         </ol>
         <ul>
-          <li><strong>卡片與表格</strong>（兩種模式相同）：每筆交易可用一張卡片填寫（版面與報價圖相同），也可用表格一列填寫，兩者是同一份資料，隨時可切換，選擇記在本瀏覽器；手機第一次開啟預設為卡片。卡片上在價格欄按「求」指定求值欄位，連結標的輸入代號後按 Enter 加入；卡片右上角可上下移動、複製（加到最後一筆）或刪除。</li>
+          <li><strong>卡片與表格</strong>（兩種模式相同）：每筆交易可用一張卡片填寫（版面與報價圖相同），也可用表格一列填寫，兩者是同一份資料，隨時可切換，選擇記在本瀏覽器；手機第一次開啟預設為卡片。卡片上在價格欄按「求」指定求值欄位，該欄會以深色（深色模式為橘色）標示；其他價格條件以淺底色標示。連結標的輸入代號後按 Enter 加入；卡片右上角可上下移動、複製（加到最後一筆）或刪除。</li>
           <li><strong>報價日期</strong>預設為今天，週六、週日則為下一個營業日；發行機構不以週末報價，填週末日期會被擋下並提示可用的營業日。送出前若報價日期不是今天，選擇詢價對象的視窗上方會以紅字提醒。</li>
-          <li><strong>表格工具</strong>（兩種模式相同）：每筆交易編號旁有「複製」與「刪除」，複製會把該筆加到最後一筆。欄位標題上的「整欄套用」可一次設定所有交易的同一欄；求值欄位與 Barrier Type 為 NONE 時的 KI Barrier 不會被填入。套用後畫面下方會出現「復原」，可一次還原整張表格。</li>
+          <li><strong>表格工具</strong>（兩種模式相同）：每筆交易編號旁有「複製」與「刪除」，複製會把該筆加到最後一筆。欄位標題上的「整欄套用」可一次設定所有交易的同一欄；求值欄位與 Barrier Type 為 NONE 時的 KI Barrier 不會被填入。套用後畫面上方會出現「復原」，可一次還原整張表格。</li>
           <li>頁首的<strong>備援網址</strong>列出其他可用的網站；主站暫時無法使用時可改用。</li>
         </ul>
       </section>
@@ -66,7 +66,7 @@
         <h2>手機與平板</h2>
         <ul>
           <li>手機第一次開啟時，交易條件預設以<strong>卡片</strong>呈現；可隨時切回表格。</li>
-          <li>有兩筆以上交易時，畫面上方會出現「交易導覽列」，可直接跳到第 N 筆交易。</li>
+          <li>畫面上方有「交易導覽列」：按號碼可直接跳到第 N 筆交易，右邊是「發送詢價」。</li>
           <li>固定值欄位（Observation Frequency、OTC、Effective Date Offset、Trade Date）會自動隱藏以縮短畫面，<strong>但送出的內容完全不變</strong>。</li>
         </ul>
       </section>
