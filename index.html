@@ -11,7 +11,7 @@
     <link rel="icon" href="./icon.svg?v=icon-v3" type="image/svg+xml" />
     <link rel="icon" href="./icon-32.png?v=icon-v3" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=icon-v3" />
-    <link rel="stylesheet" href="./styles.css?v=notice-v1" />
+    <link rel="stylesheet" href="./styles.css?v=toggle-v1" />
     <link
       id="darkSheet"
       rel="stylesheet"
@@ -287,7 +287,7 @@
     </dialog>
 
     <script type="module" src="./market-holidays.mjs?v=market-holidays-v1"></script>
-    <script type="module" src="./app.js?v=market-theme-v1"></script>
+    <script type="module" src="./app.js?v=us-exchanges-v1"></script>
     <script type="module" src="./earnings-advisory.mjs?v=undo-resume-v1"></script>
     
     <script>(function(){var n=document.getElementById("darkSheet"),a=document.querySelectorAll(".theme-switch [data-theme-choice]");function o(e){document.documentElement.dataset.theme=e,n.media=e==="auto"?"(prefers-color-scheme: dark)":e==="dark"?"all":"not all",document.documentElement.style.colorScheme=e==="auto"?"":e,a.forEach(function(t){t.setAttribute("aria-pressed",String(t.dataset.themeChoice===e))})}a.forEach(function(e){e.addEventListener("click",function(){var t=e.dataset.themeChoice;o(t);try{t==="auto"?localStorage.removeItem("fcn-theme"):localStorage.setItem("fcn-theme",t)}catch{}})}),o(document.documentElement.dataset.theme||"auto")})();</script>
